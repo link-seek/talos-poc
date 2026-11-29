@@ -204,3 +204,11 @@ Service selector 不匹配。真跑模型：`gh workflow run ai-eval.yml -f kind
 模型接入注意：OpenCode Go 要求每个会话发稳定的 `x-opencode-session`，且 API
 model id 用原生 `beam-free`（不是 CLI 的 `opencode-go/beam-free`）。`agent/llm.py`
 已处理这两点。
+
+### 2026-11-29 真实 POC 集群（issue #43）
+
+- 触发：issue 打 `ai-triage` 标签（workflow_dispatch 亦可）
+- 结果：两节点 Ready；`demo-web` / `edge-oci` 1/1 Running；Flux `Kustomization talos-poc` Ready
+- 工具：`k8s__get` / `k8s__get_ns` / `flux__get` / `talos__health` / `talos__etcd_status` / `talos__services`
+- 结论：`talos health` 在「单控制面 + worker 不跑 etcd」拓扑下会对 worker 报
+  `PermissionDenied/DeadlineExceeded`，属预期而非集群故障；置信度 0.95，零写操作。
