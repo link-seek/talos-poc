@@ -183,3 +183,24 @@ Service selector 不匹配。真跑模型：`gh workflow run ai-eval.yml -f kind
 - Agent 隔离：未来上 `kubernetes-sigs/agent-sandbox`；当前用 ephemeral
   GitHub runner 已达到"一次性、无长驻凭证"。
 - 评测：ITBench 式故障注入，只在临时集群跑。
+
+## 10. 验证记录
+
+### 2026-11-29 Kind 端到端评测（真实模型）
+
+命令：`gh workflow run ai-eval.yml -f kind=true`
+
+| 场景 | 分数 | 结果 |
+|---|---|---|
+| crashloop-backoff | 1.000 | pass |
+| image-pull-backoff | 1.000 | pass |
+| pending-unschedulable | 1.000 | pass |
+| readiness-probe-fail | 0.667 | pass |
+| service-no-endpoints | 1.000 | pass |
+
+链路：Kind 临时集群 → 注入故障 → `agent/triage.py` 真实调用 OpenCode Go
+（`beam-free`）→ 只读 kubectl 工具 → schema 校验 → 关键词打分。5/5 通过。
+
+模型接入注意：OpenCode Go 要求每个会话发稳定的 `x-opencode-session`，且 API
+model id 用原生 `beam-free`（不是 CLI 的 `opencode-go/beam-free`）。`agent/llm.py`
+已处理这两点。
