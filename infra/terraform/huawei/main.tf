@@ -67,3 +67,36 @@ import {
   to = huaweicloud_networking_secgroup_rule.kubespan_oci
   id = "63d9a1d5-917d-48d7-8de7-7da1c5e67170"
 }
+
+resource "huaweicloud_compute_instance" "poc" {
+  name              = "ecs-ies-EulerOS-xieyuchneg"
+  image_id          = "798dd69f-aba4-491b-a0db-53134b66f0c8"
+  flavor_id         = "c6.4xlarge.4"
+  availability_zone = "cn-north-9-ies-dmxnz"
+  security_groups   = ["default"]
+
+  networks {
+    uuid = "04e17434-cce2-4bb9-b7aa-71f97dbc879a"
+  }
+}
+
+resource "huaweicloud_vpc_eip" "poc" {
+  publicip {
+    type = "5_cn-north-9-ies-dmxnz"
+  }
+  bandwidth {
+    name       = "poc-eip"
+    size       = 5
+    share_type = "PER"
+  }
+}
+
+import {
+  to = huaweicloud_compute_instance.poc
+  id = "58fc2143-cf32-4b88-9f03-09f944ac45de"
+}
+
+import {
+  to = huaweicloud_vpc_eip.poc
+  id = "188d20c0-efcb-4cab-95f2-1cb6d4307321"
+}

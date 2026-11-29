@@ -1,0 +1,52 @@
+name: tf-plan
+# 对现有云资源跑 terraform plan（import 块生效），产出 plan 报告。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: huawei plan
+        env:
+          TF_VAR_ak: ${{ secrets.HUAWEI_AK }}
+          TF_VAR_sk: ${{ secrets.HUAWEI_SK }}
+          TF_IN_AUTOMATION: "1"
+        run: |
+          set -o pipefail
+          cd infra/terraform/huawei
+          terraform init -input=false -no-color
+          terraform plan -input=false -no-color -out=tfplan | tee plan.txt
+          terraform show -no-color tfplan > plan-show.txt || true
+      - name: oci plan
+        env:
+          TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY }}
+          TF_VAR_user_ocid: ${{ secrets.OCI_USER }}
+          TF_VAR_fingerprint: ${{ secrets.OCI_FINGERPRINT }}
+          TF_VAR_region: ${{ secrets.OCI_REGION }}
+          TF_VAR_compartment_ocid: ${{ secrets.OCI_TENANCY }}
+          TF_VAR_vcn_id: ${{ secrets.OCI_VCN }}
+          TF_VAR_private_key_path: ""
+          TF_VAR_private_key: ${{ secrets.OCI_KEY_CONTENT }}
+          TF_IN_AUTOMATION: "1"
+        run: |
+          set -o pipefail
+          cd infra/terraform/oci
+          terraform init -input=false -no-color
+          terraform plan -input=false -no-color -out=tfplan | tee plan.txt
+          terraform show -no-color tfplan > plan-show.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: terraform-plans
+          path: |
+            infra/terraform/huawei/plan.txt
+            infra/terraform/huawei/plan-show.txt
+            infra/terraform/oci/plan.txt
+            infra/terraform/oci/plan-show.txt
