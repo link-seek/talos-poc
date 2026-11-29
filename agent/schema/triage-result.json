@@ -3,7 +3,12 @@
   "title": "AIOps triage result",
   "type": "object",
   "additionalProperties": false,
-  "required": ["root_cause", "confidence", "evidence", "needs_human"],
+  "required": [
+    "root_cause",
+    "confidence",
+    "evidence",
+    "needs_human"
+  ],
   "properties": {
     "root_cause": {
       "type": "string",
@@ -20,19 +25,41 @@
       "type": "array",
       "minItems": 1,
       "maxItems": 20,
-      "items": {"type": "string", "minLength": 1, "maxLength": 2000}
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2000
+      }
     },
     "suggested_change": {
-      "type": ["object", "null"],
+      "type": [
+        "object",
+        "null"
+      ],
       "additionalProperties": false,
-      "required": ["target_file", "summary"],
+      "required": [
+        "summary"
+      ],
       "properties": {
         "target_file": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "pattern": "^(talos/|apps/|policy/|docs/)"
         },
-        "summary": {"type": "string", "minLength": 1, "maxLength": 2000},
-        "patch": {"type": ["string", "null"], "maxLength": 20000}
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "patch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 20000
+        }
       }
     },
     "needs_human": {

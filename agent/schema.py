@@ -64,7 +64,12 @@ def validate_result(obj) -> dict:
     if change is not None:
         if not isinstance(change, dict):
             raise SchemaError("suggested_change 必须是对象或 null")
-        _check_target(_non_empty_str(change.get("target_file"), "suggested_change.target_file", 256))
+        target = change.get("target_file")
+        if target:
+            _check_target(_non_empty_str(target, "suggested_change.target_file", 256))
+        else:
+            # 模型可能给空 target：表示"需要人决定改哪个文件"，归一化为 null。
+            change["target_file"] = None
         _non_empty_str(change.get("summary"), "suggested_change.summary", 2000)
         patch = change.get("patch")
         if patch is not None:

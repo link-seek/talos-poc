@@ -34,6 +34,10 @@ class SchemaTest(unittest.TestCase):
         with self.assertRaises(schema.SchemaError):
             schema.validate_result(bad)
 
+    def test_empty_target_normalized(self):
+        out = schema.validate_result(dict(VALID, suggested_change={"target_file": "", "summary": "x"}))
+        self.assertIsNone(out["suggested_change"]["target_file"])
+
     def test_target_traversal(self):
         bad = dict(VALID, suggested_change={"target_file": "talos/../../etc/passwd", "summary": "x"})
         with self.assertRaises(schema.SchemaError):
