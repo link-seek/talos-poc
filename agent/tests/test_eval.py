@@ -41,6 +41,10 @@ class EvalTest(unittest.TestCase):
         result = {"root_cause": "unrelated", "confidence": 0.1, "evidence": ["x"], "needs_human": True}
         self.assertFalse(ev.score(scenario, result)["pass"])
 
+    def test_missing_result_file(self):
+        name = next(iter(self.scenarios))
+        self.assertEqual(ev.main(["eval.py", "--score", name, "/nonexistent.json"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

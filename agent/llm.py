@@ -59,6 +59,9 @@ def chat(
         headers={
             "Content-Type": "application/json",
             "Authorization": f"Bearer {key}",
+            "x-api-key": key,
+            "User-Agent": os.environ.get("LLM_USER_AGENT", "opencode-aiops/0.1"),
+            "Accept": "application/json",
         },
         method="POST",
     )

@@ -43,18 +43,36 @@ jobs:
       - uses: helm/kind-action@v1
         with:
           cluster_name: ai-eval
-      - name: run scenarios
+      - name: llm probe
         run: |
           set -euo pipefail
           if [ -z "${LITELLM_API_KEY:-}" ] && [ -z "${OPENCODE_API_KEY:-}" ]; then
-            echo "SKIP: 没有 LITELLM_API_KEY / OPENCODE_API_KEY，Kind 评测不执行"; exit 0
+            echo "FAIL: 没有 LITELLM_API_KEY / OPENCODE_API_KEY"; exit 1
           fi
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, ".")
+          from agent import llm
+          try:
+              llm.chat([{"role": "user", "content": "ping"}])
+          except Exception as exc:
+              print("LLM_PROBE_FAILED:", exc)
+              raise SystemExit(1)
+          print("LLM_PROBE_OK")
+          PY
+      - name: run scenarios
+        run: |
+          set -euo pipefail
           for s in $(python3 agent/eval/eval.py --list | cut -f1); do
             echo "== $s =="
             python3 agent/eval/eval.py --emit "$s" | kubectl apply -f -
-            sleep 20
-            python3 agent/triage.py --context-text "namespace=ai-eval scenario=$s" \
-              --output-json "/tmp/$s.json" --dry-run || true
-            python3 agent/eval/eval.py --score "$s" "/tmp/$s.json" || true
+            sleep 25
+            if ! python3 agent/triage.py --context-text "namespace=ai-eval scenario=$s" \
+              --output-json "/tmp/$s.json" --dry-run; then
+              echo "TRIAGE_FAILED: $s"
+              kubectl delete ns ai-eval --ignore-not-found
+              exit 1
+            fi
+            python3 agent/eval/eval.py --score "$s" "/tmp/$s.json"
             kubectl delete ns ai-eval --ignore-not-found
           done

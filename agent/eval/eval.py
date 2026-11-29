@@ -107,6 +107,9 @@ def main(argv: list[str]) -> int:
         if name not in scenarios:
             print(f"未知场景: {name}", file=sys.stderr)
             return 2
+        if not os.path.exists(path):
+            print(json.dumps({"scenario": name, "error": f"result file missing: {path}", "pass": False}, ensure_ascii=False))
+            return 2
         with open(path, encoding="utf-8") as fh:
             result = json.load(fh)
         report = score(scenarios[name], result)
