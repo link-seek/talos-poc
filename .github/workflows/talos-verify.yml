@@ -1,0 +1,52 @@
+name: talos-verify
+# 只读漂移检查：仓库声明 vs 节点实际 machine config（受管字段）。
+# 需要 secrets：TS_API_KEY（mint 一次性 key 加入 tailnet）、TALOSCONFIG_B64（管理员 talosconfig）。
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+  push:
+    branches: [main]
+    paths: ["talos/**"]
+permissions:
+  contents: read
+concurrency:
+  group: talos-verify
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: install talosctl
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          talosctl version --client
+      - name: restore talosconfig
+        run: |
+          set -euo pipefail
+          [ -n "${TALOSCONFIG_B64:-}" ] || { echo "FAIL: 缺 TALOSCONFIG_B64"; exit 1; }
+          mkdir -p ~/.talos && printf '%s' "$TALOSCONFIG_B64" | base64 -d > ~/.talos/config && chmod 600 ~/.talos/config
+      - name: join tailnet (ephemeral)
+        if: ${{ env.TS_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://tailscale.com/install.sh | sh
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" \
+            -H 'Content-Type: application/json' \
+            -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' \
+            https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c "import json,sys;print(json.load(sys.stdin).get('key',''))")"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-talosverify-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: verify
+        env:
+          TALOSCONFIG: /home/runner/.talos/config
+        run: python3 talos/verify.py --talosconfig "$TALOSCONFIG"

@@ -1,0 +1,18 @@
+documents:
+  KubeSpanConfig:
+  - enabled
+  - mtu
+  - harvestExtraEndpoints
+  - filters.endpoints
+  KubeSpanEndpointsConfig:
+  - extraAnnouncedEndpoints
+  ResolverConfig:
+  - nameservers
+  - hostDNS.enabled
+  - hostDNS.forwardKubeDNSToHost
+  ExtensionServiceConfig:
+  - environment[TS_HOSTNAME]
+  - environment[TS_AUTH_ONCE]
+  - environment[TS_EXTRA_ARGS]
+machine:
+- certSANs

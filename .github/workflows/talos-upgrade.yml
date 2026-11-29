@@ -1,0 +1,71 @@
+name: talos-upgrade
+# 串行升级：先 etcd 快照，再逐台 upgrade，最后健康检查。
+on:
+  workflow_dispatch:
+    inputs:
+      node:
+        description: "节点名或 all"
+        required: true
+        default: all
+      image:
+        description: "installer 镜像（留空=按 schematic-id + version）"
+        required: false
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: talos-upgrade
+  cancel-in-progress: false
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      NODE: ${{ inputs.node }}
+      IMAGE: ${{ inputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: install talosctl
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+      - name: restore talosconfig
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos && printf '%s' "$TALOSCONFIG_B64" | base64 -d > ~/.talos/config && chmod 600 ~/.talos/config
+      - name: join tailnet (ephemeral)
+        if: ${{ env.TS_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://tailscale.com/install.sh | sh
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" \
+            -H 'Content-Type: application/json' \
+            -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":3600}' \
+            https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c "import json,sys;print(json.load(sys.stdin).get('key',''))")"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-talosup-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: snapshot + upgrade
+        env:
+          TALOSCONFIG: /home/runner/.talos/config
+        run: |
+          set -euo pipefail
+          CP="$(python3 -c "import yaml;print([n['talos_endpoint'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")"
+          echo "== etcd snapshot =="
+          talosctl -e "$CP" -n "$CP" etcd snapshot "/tmp/etcd-$(date +%Y%m%d-%H%M%S).db"
+          IMG="${IMAGE:-}"
+          if [ -z "$IMG" ]; then
+            IMG="factory.talos.dev/metal-installer/$(cat talos/schematic-id):$(cat talos/version)"
+          fi
+          echo "image=$IMG"
+          mapfile -t NODES < <(python3 -c "import yaml;print('\n'.join(n['name'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if '$NODE' in ('all','$NODE')))")
+          for n in "${NODES[@]}"; do
+            ep="$(python3 -c "import yaml;print([x['talos_endpoint'] for x in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if x['name']=='$n'][0])")"
+            echo "== upgrading $n =="
+            talosctl -e "$ep" -n "$ep" upgrade --image "$IMG" --wait
+            talosctl -e "$ep" -n "$ep" health --wait-timeout 5m || true
+          done

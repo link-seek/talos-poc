@@ -1,0 +1,13 @@
+# L0：公网优先 + tailnet 兜底（与 kubespan-l1.yaml 二选一）。
+apiVersion: v1alpha1
+kind: KubeSpanConfig
+enabled: true
+mtu: 1280
+harvestExtraEndpoints: false
+filters:
+  endpoints:
+    - 100.64.0.0/10
+    - 0.0.0.0/0
+    - "!10.0.0.0/8"
+    - "!172.16.0.0/12"
+    - "!192.168.0.0/16"

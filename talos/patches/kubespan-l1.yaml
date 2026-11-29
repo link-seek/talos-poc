@@ -1,0 +1,13 @@
+# L1：KubeSpan 只用公网端点（tailnet 不作为候选）。
+apiVersion: v1alpha1
+kind: KubeSpanConfig
+enabled: true
+mtu: 1280
+harvestExtraEndpoints: false
+filters:
+  endpoints:
+    - 0.0.0.0/0
+    - "!10.0.0.0/8"
+    - "!172.16.0.0/12"
+    - "!192.168.0.0/16"
+    - "!100.64.0.0/10"
