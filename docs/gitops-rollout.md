@@ -75,3 +75,15 @@ recovered namespaces: default / flux-system / kube-system / poc-demo
 - `talos-verify` / `talos-apply` / `talos-upgrade` 工作流需要 `TS_API_KEY` 才能从 runner 加入 tailnet 访问节点 API；仓库已配 `TALOSCONFIG_B64`，`TS_API_KEY` 需持有者补（本地已用 talosctl 跑通 verify）。
 - Flannel MTU（1200）与 CP 节点 IP（tailnet）仍是手工/隐式状态，未纳入声明。
 - `kyverno-reports-controller` 在本环境会周期性退出重启（admission/guardrail 不受影响），后续可缩容或调参。
+## 收尾批次（同日）
+
+| 项 | 结果 |
+|---|---|
+| 控制面污点复发 | `KubeNodeConfig.taints: {}` 声明化，`kubectl` 不再需要手工去污点 |
+| CP node IP 绑定 tailnet | `KubeNodeConfig.nodeIP.validSubnets: 192.168.1.0/24`，节点地址回到私网 |
+| Terraform plan 噪声 | 华为/OCI 均 **0 add / 0 change / 0 destroy** |
+| Flannel MTU | `addons/flannel-mtu` 走 Flux 纳管（Talos 无 MTU 字段） |
+| OCI IP 变化 | `scripts/sync-oci-endpoint.sh`（dry-run 实测通过） |
+| 节点重建 | `scripts/retag-tailnet.sh`（实测触发 infra 工作流 success）+ `docs/runbooks/node-rebuild.md` |
+| 限制清单 | `docs/known-limitations.md` |
+| server/agent | README 增加对照表 |
