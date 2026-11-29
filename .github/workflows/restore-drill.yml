@@ -1,0 +1,56 @@
+name: restore-drill
+# 离线恢复演练：从 OBS 取最新 etcd 快照 -> etcdutl restore -> 起 etcd -> 读回 Kubernetes 数据。
+on:
+  workflow_dispatch:
+    inputs:
+      object:
+        description: "OBS 对象 key（留空=取 talos-poc/backup/ 下最新）"
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OBS_AK: ${{ secrets.HUAWEI_AK }}
+      OBS_SK: ${{ secrets.HUAWEI_SK }}
+      OBJECT: ${{ inputs.object }}
+    steps:
+      - name: pick + fetch snapshot
+        run: |
+          set -euo pipefail
+          B="https://robotwin-assets.obs.cn-north-4.myhuaweicloud.com"
+          curl -sS --aws-sigv4 "aws:amz:cn-north-4:s3" --user "$OBS_AK:$OBS_SK" \
+            "$B/?prefix=talos-poc/backup/&max-keys=100" -o list.xml
+          KEYS="$(grep -o '<Key>[^<]*</Key>' list.xml | sed 's/<[^>]*>//g' | sort)"
+          echo "available:"; echo "$KEYS"
+          if [ -n "$OBJECT" ]; then KEY="$OBJECT"; else KEY="$(echo "$KEYS" | tail -1)"; fi
+          [ -n "$KEY" ] || { echo "FAIL: 没有快照"; exit 1; }
+          echo "KEY=$KEY" >> "$GITHUB_ENV"
+          curl -sS --aws-sigv4 "aws:amz:cn-north-4:s3" --user "$OBS_AK:$OBS_SK" "$B/$KEY" -o snapshot.db
+          ls -lh snapshot.db
+      - name: install etcd
+        run: |
+          set -euo pipefail
+          curl -sSL https://github.com/etcd-io/etcd/releases/download/v3.6.17/etcd-v3.6.17-linux-amd64.tar.gz | tar xz
+          sudo cp etcd-v3.6.17-linux-amd64/etcd etcd-v3.6.17-linux-amd64/etcdctl etcd-v3.6.17-linux-amd64/etcdutl /usr/local/bin/
+      - name: restore + verify
+        run: |
+          set -euo pipefail
+          echo "== snapshot status =="
+          etcdutl snapshot status snapshot.db -w table
+          rm -rf /tmp/etcd-data
+          etcdutl snapshot restore snapshot.db --data-dir /tmp/etcd-data
+          nohup etcd --data-dir /tmp/etcd-data \
+            --listen-client-urls http://127.0.0.1:2379 --advertise-client-urls http://127.0.0.1:2379 \
+            --listen-peer-urls http://127.0.0.1:2380 --initial-advertise-peer-urls http://127.0.0.1:2380 \
+            --initial-cluster default=http://127.0.0.1:2380 > /tmp/etcd.log 2>&1 &
+          for i in $(seq 1 30); do etcdctl --endpoints=127.0.0.1:2379 endpoint health && break; sleep 1; done
+          echo "== recovered namespaces =="
+          etcdctl --endpoints=127.0.0.1:2379 get /registry/namespaces --prefix --keys-only | sed 's#/registry/namespaces/##' | grep -v '^$' | head -20
+          echo "== poc-demo present =="
+          etcdctl --endpoints=127.0.0.1:2379 get /registry/namespaces/poc-demo --keys-only
+          echo "== total keys =="
+          etcdctl --endpoints=127.0.0.1:2379 get / --prefix --keys-only | grep -c . || true
