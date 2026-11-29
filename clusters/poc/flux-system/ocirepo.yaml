@@ -10,3 +10,5 @@ spec:
   url: oci://swr.cn-north-9.myhuaweicloud.com/link-seek/talos-poc-manifests
   ref:
     tag: latest
+  secretRef:
+    name: swr-creds   # SWR 私有仓库拉取凭证（bootstrap 时创建，不入库）
