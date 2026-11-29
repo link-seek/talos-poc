@@ -3,13 +3,29 @@
 terraform {
   required_version = ">= 1.6.0"
   required_providers {
-    huaweicloud = { source = "huaweicloud/huaweicloud", version = "~> 1.70" }
+    huaweicloud = {
+      source  = "huaweicloud/huaweicloud"
+      version = "~> 1.70"
+    }
   }
 }
 
-variable "region" { type = string, default = "cn-north-9" }
-variable "ak" { type = string, sensitive = true, default = "" }
-variable "sk" { type = string, sensitive = true, default = "" }
+variable "region" {
+  type    = string
+  default = "cn-north-9"
+}
+
+variable "ak" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
+variable "sk" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
 
 provider "huaweicloud" {
   region     = var.region

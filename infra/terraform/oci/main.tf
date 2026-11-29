@@ -2,17 +2,35 @@
 terraform {
   required_version = ">= 1.6.0"
   required_providers {
-    oci = { source = "oracle/oci", version = "~> 6.0" }
+    oci = {
+      source  = "oracle/oci"
+      version = "~> 6.0"
+    }
   }
 }
 
-variable "tenancy_ocid" { type = string }
-variable "user_ocid" { type = string }
-variable "fingerprint" { type = string }
-variable "private_key_path" { type = string }
-variable "compartment_ocid" { type = string }
-variable "vcn_id" { type = string }
-variable "region" { type = string, default = "ap-tokyo-1" }
+variable "tenancy_ocid" {
+  type = string
+}
+variable "user_ocid" {
+  type = string
+}
+variable "fingerprint" {
+  type = string
+}
+variable "private_key_path" {
+  type = string
+}
+variable "compartment_ocid" {
+  type = string
+}
+variable "vcn_id" {
+  type = string
+}
+variable "region" {
+  type    = string
+  default = "ap-tokyo-1"
+}
 
 provider "oci" {
   tenancy_ocid     = var.tenancy_ocid
