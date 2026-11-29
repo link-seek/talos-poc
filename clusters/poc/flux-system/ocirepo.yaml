@@ -1,0 +1,12 @@
+# Gitless GitOps：从 SWR 拉清单，避免 Flux 直连 github.com（国内 DNS 污染 / TLS 超时）。
+# 制品由 .github/workflows/artifact-push.yml 在每次 push main 时 flux push。
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: talos-poc-manifests
+  namespace: flux-system
+spec:
+  interval: 5m
+  url: oci://swr.cn-north-9.myhuaweicloud.com/link-seek/talos-poc-manifests
+  ref:
+    tag: latest
