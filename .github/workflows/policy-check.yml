@@ -25,3 +25,15 @@ jobs:
         run: python3 talos/check_nodes.py
       - name: eval selftest
         run: python3 agent/eval/eval.py --selftest
+      - name: kyverno policy smoke
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/kyverno
+          curl -fsSL "https://github.com/kyverno/kyverno/releases/download/v1.20.0/kyverno-cli_v1.20.0_linux_x86_64.tar.gz" \
+            -o /tmp/kyverno/kyverno-cli.tar.gz
+          tar xzf /tmp/kyverno/kyverno-cli.tar.gz -C /tmp/kyverno
+          /tmp/kyverno/kyverno apply apps/kyverno-policy.yaml --resource policy/kyverno/test-good.yaml
+          if /tmp/kyverno/kyverno apply apps/kyverno-policy.yaml --resource policy/kyverno/test-bad.yaml; then
+            echo "FAIL: bad manifest 未被 Kyverno 拦截"; exit 1
+          fi
+          echo "kyverno smoke: good=pass bad=deny"

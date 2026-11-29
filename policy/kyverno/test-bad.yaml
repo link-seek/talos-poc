@@ -1,0 +1,21 @@
+# 违规样本：privileged / hostNetwork / 无 resources / :latest / 非白名单仓库。
+# policy-check 断言 kyverno CLI 必须拒绝它。
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: poc-demo
+  labels:
+    kubernetes.io/metadata.name: poc-demo
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: bad
+  namespace: poc-demo
+spec:
+  hostNetwork: true
+  containers:
+    - name: app
+      image: evil.example/app:latest
+      securityContext:
+        privileged: true

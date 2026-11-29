@@ -139,6 +139,9 @@ gh api -X PUT repos/link-seek/talos-poc/environments/nodes-prod \
 | 9 | 提案不碰 `.github/`/`agent/` | — | `propose.py` 路径白名单 |
 | 10 | 提案零集群权限 | — | `propose.py` 环境守卫 |
 
+`policy-check` 还会用 Kyverno CLI v1.20.0 对 `policy/kyverno/test-good.yaml` /
+`test-bad.yaml` 做冒烟：合规样本必须全 pass，违规样本必须被拒。
+
 ## 7. 评测
 
 ```bash
