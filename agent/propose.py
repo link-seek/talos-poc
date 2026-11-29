@@ -198,9 +198,18 @@ def build_prompt(triage: dict, repo_dir: str = ".") -> str:
     return prompt
 
 
+def stage_all(repo_dir: str) -> None:
+    """暂存改动，但排除 Python 字节码（import 会生成 __pycache__）。"""
+    git(
+        repo_dir, "add", "-A", "--", ".",
+        ":(exclude)**/__pycache__/**",
+        ":(exclude)**/*.pyc",
+    )
+
+
 def finalize_pr(repo_dir: str, repo: str, branch: str, triage: dict, issue: int) -> str:
     validation = validate_repo(repo_dir)
-    git(repo_dir, "add", "-A")
+    stage_all(repo_dir)
     git(
         repo_dir,
         "-c", "user.name=ai-ops-bot",
