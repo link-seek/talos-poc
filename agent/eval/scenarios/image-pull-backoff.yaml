@@ -1,0 +1,21 @@
+name: image-pull-backoff
+description: 镜像不存在，Pod 卡在 ImagePullBackOff
+expected_keywords: [imagepullbackoff, image, pull]
+manifest: |
+  apiVersion: v1
+  kind: Namespace
+  metadata:
+    name: ai-eval
+  ---
+  apiVersion: v1
+  kind: Pod
+  metadata:
+    name: bad-image
+    namespace: ai-eval
+  spec:
+    containers:
+      - name: app
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/does-not-exist:0
+        resources:
+          requests: {cpu: 10m, memory: 16Mi}
+          limits: {cpu: 100m, memory: 64Mi}
