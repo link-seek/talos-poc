@@ -46,8 +46,8 @@ jobs:
       - name: run scenarios
         run: |
           set -euo pipefail
-          if [ -z "${LITELLM_API_KEY:-}" ]; then
-            echo "SKIP: 没有 LITELLM_API_KEY，Kind 评测不执行"; exit 0
+          if [ -z "${LITELLM_API_KEY:-}" ] && [ -z "${OPENCODE_API_KEY:-}" ]; then
+            echo "SKIP: 没有 LITELLM_API_KEY / OPENCODE_API_KEY，Kind 评测不执行"; exit 0
           fi
           for s in $(python3 agent/eval/eval.py --list | cut -f1); do
             echo "== $s =="
