@@ -52,7 +52,7 @@ jobs:
             --initial-cluster default=http://127.0.0.1:2380 \
             --initial-cluster-token poc-restore --force-new-cluster > /tmp/etcd.log 2>&1 &
           ok=0
-          for i in $(seq 1 30); do etcdctl --endpoints=127.0.0.1:2379 endpoint health >/dev/null 2>&1 && { ok=1; break; }; sleep 1; done
+          for _ in $(seq 1 30); do etcdctl --endpoints=127.0.0.1:2379 endpoint health >/dev/null 2>&1 && { ok=1; break; }; sleep 1; done
           if [ "$ok" != 1 ]; then echo "== etcd log =="; tail -40 /tmp/etcd.log; exit 1; fi
           etcdctl --endpoints=127.0.0.1:2379 endpoint health
           echo "== recovered namespaces =="

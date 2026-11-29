@@ -22,7 +22,8 @@ jobs:
         with:
           terraform_version: "1.9.8"
       - name: fmt (advisory)
-        run: terraform -chdir=${{ matrix.dir }} fmt -check -diff || echo "WARN: 存在 fmt 差异（不阻塞，validate/plan 为准）"
+        run: |
+          terraform -chdir=${{ matrix.dir }} fmt -check -diff || echo "WARN: 存在 fmt 差异（不阻塞，validate/plan 为准）"
       - name: validate
         run: |
           terraform -chdir=${{ matrix.dir }} init -backend=false -input=false
