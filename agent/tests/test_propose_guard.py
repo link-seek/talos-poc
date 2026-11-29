@@ -86,6 +86,20 @@ class ProposeGuardTest(unittest.TestCase):
             with self.assertRaises(propose.ProposeError):
                 propose.apply_edits(tmp, [{"file": "docs/x.md", "old": "dup", "new": "x"}])
 
+    def test_stage_all_excludes_pycache(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "__pycache__"))
+            with open(os.path.join(tmp, "a.py"), "w", encoding="utf-8") as fh:
+                fh.write("x = 1\n")
+            with open(os.path.join(tmp, "__pycache__", "a.pyc"), "w", encoding="utf-8") as fh:
+                fh.write("junk")
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            propose.stage_all(tmp)
+            cp = subprocess.run(["git", "-C", tmp, "diff", "--cached", "--name-only"], capture_output=True, text=True, check=True)
+            self.assertIn("a.py", cp.stdout)
+            self.assertNotIn(".pyc", cp.stdout)
+
     def test_build_prompt_includes_target_file(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
