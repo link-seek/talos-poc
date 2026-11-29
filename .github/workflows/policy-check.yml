@@ -31,7 +31,12 @@ jobs:
           curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz" \
             -o /tmp/actionlint.tgz
           tar xzf /tmp/actionlint.tgz -C /tmp actionlint
-          /tmp/actionlint -color
+          /tmp/actionlint -color \
+            .github/workflows/ai-triage.yml \
+            .github/workflows/ai-propose.yml \
+            .github/workflows/ai-eval.yml \
+            .github/workflows/policy-check.yml \
+            .github/workflows/talos-upgrade.yml
       - name: kyverno policy smoke
         run: |
           set -euo pipefail
