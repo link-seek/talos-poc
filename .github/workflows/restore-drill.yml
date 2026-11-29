@@ -34,8 +34,8 @@ jobs:
       - name: install etcd
         run: |
           set -euo pipefail
-          curl -sSL https://github.com/etcd-io/etcd/releases/download/v3.6.17/etcd-v3.6.17-linux-amd64.tar.gz | tar xz
-          sudo cp etcd-v3.6.17-linux-amd64/etcd etcd-v3.6.17-linux-amd64/etcdctl etcd-v3.6.17-linux-amd64/etcdutl /usr/local/bin/
+          curl -sSL https://github.com/etcd-io/etcd/releases/download/v3.7.4/etcd-v3.7.4-linux-amd64.tar.gz | tar xz
+          sudo cp etcd-v3.7.4-linux-amd64/etcd etcd-v3.7.4-linux-amd64/etcdctl etcd-v3.7.4-linux-amd64/etcdutl /usr/local/bin/
       - name: restore + verify
         run: |
           set -euo pipefail
