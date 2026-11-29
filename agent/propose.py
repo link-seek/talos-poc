@@ -4,7 +4,11 @@
 与 triage 的边界：
   * 这里**没有集群访问**：一旦发现 TALOSCONFIG/KUBECONFIG 就拒绝运行；
   * 输入只有 triage 的结构化 JSON，看不到原始日志；
-  * 产物只有 diff，且必须通过路径白名单 + git apply --check + 仓内校验。
+  * 产物只有 edits 或 diff，且必须通过路径白名单 + 仓内校验。
+
+为什么默认让模型输出 search/replace（edits）而不是 unified diff：
+  LLM 对行号不可靠，diff 经常 apply 失败；`old` 精确唯一匹配 + 本地生成
+  diff，可以把"编辑意图"和"补丁正确性"分开。
 """
 from __future__ import annotations
 
@@ -27,6 +31,7 @@ PROMPT_PATH = os.path.join(ROOT, "agent", "prompts", "propose.md")
 ALLOWED_PREFIXES = ("talos/", "apps/", "policy/", "docs/")
 DENIED_PREFIXES = (".github/", "agent/", "clusters/poc/flux-system/")
 DENIED_FRAGMENTS = ("secret", "credential", ".env", "kubeconfig", "talosconfig")
+MAX_EDIT_CHARS = 200_000
 
 
 class ProposeError(Exception):
@@ -68,7 +73,7 @@ def diff_paths(diff: str) -> list[str]:
 
 def check_paths(paths: list[str]) -> None:
     if not paths:
-        raise ProposeError("diff 里没有文件路径")
+        raise ProposeError("diff/edits 里没有文件路径")
     for path in paths:
         if ".." in path or path.startswith("/"):
             raise ProposeError(f"非法路径: {path}")
@@ -79,6 +84,49 @@ def check_paths(paths: list[str]) -> None:
             raise ProposeError(f"路径疑似凭证: {path}")
         if not path.startswith(ALLOWED_PREFIXES):
             raise ProposeError(f"不在允许目录 {ALLOWED_PREFIXES}: {path}")
+
+
+def extract_edits(text: str) -> list[dict]:
+    obj = schema.extract_json(text)
+    edits = obj.get("edits")
+    if not isinstance(edits, list):
+        raise ProposeError("模型回复缺少 edits 数组")
+    out = []
+    for idx, edit in enumerate(edits):
+        if not isinstance(edit, dict):
+            raise ProposeError(f"edits[{idx}] 不是对象")
+        path = edit.get("file")
+        old = edit.get("old")
+        new = edit.get("new")
+        if not isinstance(path, str) or not path:
+            raise ProposeError(f"edits[{idx}].file 必须是非空字符串")
+        if not isinstance(old, str) or not old:
+            raise ProposeError(f"edits[{idx}].old 必须是非空字符串")
+        if not isinstance(new, str):
+            raise ProposeError(f"edits[{idx}].new 必须是字符串")
+        if len(old) + len(new) > MAX_EDIT_CHARS:
+            raise ProposeError(f"edits[{idx}] 过大")
+        out.append({"file": path, "old": old, "new": new})
+    return out
+
+
+def apply_edits(repo: str, edits: list[dict]) -> str:
+    """精确替换唯一子串，然后由 git 生成 diff（不再依赖模型行号）。"""
+    check_paths([e["file"] for e in edits])
+    for edit in edits:
+        path = os.path.join(repo, edit["file"])
+        if not os.path.isfile(path):
+            raise ProposeError(f"目标文件不存在: {edit['file']}")
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+        count = text.count(edit["old"])
+        if count != 1:
+            raise ProposeError(
+                f"{edit['file']}: old 出现 {count} 次，必须唯一；请扩大上下文"
+            )
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text.replace(edit["old"], edit["new"], 1))
+    return git(repo, "diff", "--no-color").stdout
 
 
 def git(repo: str, *args: str, input_text: str | None = None, check: bool = True) -> subprocess.CompletedProcess:
@@ -145,22 +193,21 @@ def build_prompt(triage: dict, repo_dir: str = ".") -> str:
             prompt += (
                 f"\n\n## 目标文件当前内容（{target}）\n\n```\n"
                 + content
-                + "\n```\n\n请基于以上内容输出可 `git apply` 的最小 diff。"
+                + "\n```\n\n请基于以上内容输出 search/replace edits。"
             )
     return prompt
 
 
-def create_pr(repo: str, repo_dir: str, branch: str, diff: str, triage: dict, issue: int) -> str:
-    git(repo_dir, "checkout", "-B", branch)
-    git(repo_dir, "apply", "--index", "-", input_text=diff)
-    validation = validate_repo(repo_dir)
+def finalize_pr(repo: str, branch: str, triage: dict, issue: int) -> str:
+    validation = validate_repo(repo)
+    git(repo, "add", "-A")
     git(
-        repo_dir,
+        repo,
         "-c", "user.name=ai-ops-bot",
         "-c", "user.email=ai-ops-bot@users.noreply.github.com",
         "commit", "-m", f"ai: propose fix for #{issue}",
     )
-    git(repo_dir, "push", "-u", "origin", branch)
+    git(repo, "push", "-u", "origin", branch)
     body = (
         f"AI 提案，来自 #{issue} 的只读 triage。\n\n"
         f"## triage\n\n```json\n{json.dumps(triage, ensure_ascii=False, indent=2)}\n```\n\n"
@@ -207,7 +254,9 @@ def main(argv: list[str]) -> int:
     else:
         raise ProposeError("需要 --triage-file 或 --from-issue")
 
-    prompt = build_prompt(triage, args.repo_dir)
+    branch = args.branch or f"ai/propose-{issue or 'manual'}-{int(time.time())}"
+
+    # 离线 diff 通道（测试/兜底）
     if args.stub_diff:
         if os.path.exists(args.stub_diff):
             with open(args.stub_diff, encoding="utf-8") as fh:
@@ -215,26 +264,49 @@ def main(argv: list[str]) -> int:
         else:
             text = args.stub_diff
         diff = extract_diff(text) if text.lstrip().startswith("```") else text
-    else:
-        message = llm.chat([
-            {"role": "system", "content": prompt},
-            {"role": "user", "content": "请给出最小 unified diff。"},
-        ])
-        diff = extract_diff(message.get("content") or "")
-    paths = diff_paths(diff)
-    check_paths(paths)
+        check_paths(diff_paths(diff))
+        git(args.repo_dir, "apply", "--check", "-", input_text=diff)
+        if args.dry_run:
+            print(diff)
+            return 0
+        git(args.repo_dir, "checkout", "-B", branch)
+        git(args.repo_dir, "apply", "--index", "-", input_text=diff)
+        print(f"created PR: {finalize_pr(args.repo_dir, branch, triage, issue)}")
+        return 0
 
-    git(args.repo_dir, "apply", "--check", "-", input_text=diff)
-    validation = "dry-run: 未写入工作区"
+    prompt = build_prompt(triage, args.repo_dir)
+    message = llm.chat([
+        {"role": "system", "content": prompt},
+        {"role": "user", "content": "请输出最小 search/replace edits。"},
+    ])
+    content = message.get("content") or ""
+    if "```diff" in content:
+        # 兼容模型直接给 diff 的情况
+        diff = extract_diff(content)
+        check_paths(diff_paths(diff))
+        git(args.repo_dir, "apply", "--check", "-", input_text=diff)
+        if args.dry_run:
+            print(diff)
+            return 0
+        git(args.repo_dir, "checkout", "-B", branch)
+        git(args.repo_dir, "apply", "--index", "-", input_text=diff)
+        print(f"created PR: {finalize_pr(args.repo_dir, branch, triage, issue)}")
+        return 0
+
+    edits = extract_edits(content)
+    if not edits:
+        raise ProposeError("空 edits：提案放弃，交给人类")
+    check_paths([e["file"] for e in edits])
 
     if args.dry_run:
-        print("paths:", paths)
+        diff = apply_edits(args.repo_dir, edits)
+        git(args.repo_dir, "checkout", "--", ".")
         print(diff)
         return 0
 
-    branch = args.branch or f"ai/propose-{issue or 'manual'}-{int(time.time())}"
-    url = create_pr(args.repo, args.repo_dir, branch, diff, triage, issue)
-    print(f"created PR: {url}")
+    git(args.repo_dir, "checkout", "-B", branch)
+    apply_edits(args.repo_dir, edits)
+    print(f"created PR: {finalize_pr(args.repo_dir, branch, triage, issue)}")
     return 0
 
 

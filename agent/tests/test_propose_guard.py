@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -56,6 +57,34 @@ class ProposeGuardTest(unittest.TestCase):
     def test_reject_traversal(self):
         with self.assertRaises(propose.ProposeError):
             propose.check_paths(["talos/../../etc/passwd"])
+
+    def test_extract_edits(self):
+        text = '```json\n{"edits":[{"file":"docs/ai-ops.md","old":"a","new":"b"}]}\n```'
+        self.assertEqual(propose.extract_edits(text), [{"file": "docs/ai-ops.md", "old": "a", "new": "b"}])
+
+    def test_extract_empty_edits(self):
+        self.assertEqual(propose.extract_edits('{"edits": []}'), [])
+
+    def test_apply_edits_generates_diff(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "docs"))
+            with open(os.path.join(tmp, "docs", "x.md"), "w", encoding="utf-8") as fh:
+                fh.write("hello old world\n")
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            subprocess.run(["git", "-C", tmp, "add", "-A"], check=True)
+            subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base"], check=True)
+            diff = propose.apply_edits(tmp, [{"file": "docs/x.md", "old": "old", "new": "new"}])
+            self.assertIn("+hello new world", diff)
+
+    def test_apply_edits_requires_unique_old(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "docs"))
+            with open(os.path.join(tmp, "docs", "x.md"), "w", encoding="utf-8") as fh:
+                fh.write("dup dup\n")
+            with self.assertRaises(propose.ProposeError):
+                propose.apply_edits(tmp, [{"file": "docs/x.md", "old": "dup", "new": "x"}])
 
     def test_build_prompt_includes_target_file(self):
         import tempfile
