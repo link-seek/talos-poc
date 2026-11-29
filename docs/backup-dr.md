@@ -1,0 +1,43 @@
+# 备份与灾备演练（2026-11-29）
+
+## etcd 快照 → OBS
+
+```bash
+talosctl -e 192.168.1.76 -n 192.168.1.76 etcd snapshot /tmp/etcd-$(date -u +%Y%m%dT%H%M%SZ).db
+curl --aws-sigv4 "aws:amz:cn-north-4:s3" --user "$AK:$SK" -X PUT --data-binary @<snap> \
+  "https://robotwin-assets.obs.cn-north-4.myhuaweicloud.com/talos-poc/backup/<snap>"
+```
+
+本次实测：
+
+```
+snapshot: 18M
+snapshot info: hash 58265b12, revision 200158, total keys 640
+upload http=200  key=talos-poc/backup/etcd-20261129T123415Z.db
+head   http=200
+sha256 3c3dbe2248ca9c94801b48316ad949d95bbacda194addb645d2d9660be2f4a7a
+```
+
+## 恢复路径
+
+Talos 的恢复是「重置节点 + 从快照 bootstrap」：
+
+```bash
+# 1) 准备一台（或重置后的）控制面节点，处于 maintenance 模式
+talosctl -n <node> reset --graceful
+# 2) 用快照引导 etcd
+talosctl -n <node> bootstrap --recover-from /path/to/etcd-<ts>.db
+# 3) 重建其余控制面/工作节点（machine config 来自 Git）
+python3 talos/render.py --from-live --out out   # 或 --base（secrets）
+talosctl -n <node> apply-config --file out/<node>.yaml
+```
+
+> 注意：本演练**未在现网执行** reset（单控制面，会中断集群）。恢复流程按官方 `--recover-from` 语义编写。
+
+## 从零重建清单
+
+1. `terraform apply`（VPC/SG/EIP/实例）
+2. `python3 talos/render.py --base`（secrets 来自 GitHub Secret）
+3. `talosctl apply-config --insecure`（maintenance）+ `talosctl bootstrap`
+4. Flux 从 SWR 拉 `talos-poc-manifests`（`clusters/poc`）
+5. `talos/verify.py` 零漂移 + `kubectl get nodes` 2/2 Ready
