@@ -198,16 +198,16 @@ def build_prompt(triage: dict, repo_dir: str = ".") -> str:
     return prompt
 
 
-def finalize_pr(repo: str, branch: str, triage: dict, issue: int) -> str:
-    validation = validate_repo(repo)
-    git(repo, "add", "-A")
+def finalize_pr(repo_dir: str, repo: str, branch: str, triage: dict, issue: int) -> str:
+    validation = validate_repo(repo_dir)
+    git(repo_dir, "add", "-A")
     git(
-        repo,
+        repo_dir,
         "-c", "user.name=ai-ops-bot",
         "-c", "user.email=ai-ops-bot@users.noreply.github.com",
         "commit", "-m", f"ai: propose fix for #{issue}",
     )
-    git(repo, "push", "-u", "origin", branch)
+    git(repo_dir, "push", "-u", "origin", branch)
     body = (
         f"AI 提案，来自 #{issue} 的只读 triage。\n\n"
         f"## triage\n\n```json\n{json.dumps(triage, ensure_ascii=False, indent=2)}\n```\n\n"
@@ -271,7 +271,7 @@ def main(argv: list[str]) -> int:
             return 0
         git(args.repo_dir, "checkout", "-B", branch)
         git(args.repo_dir, "apply", "--index", "-", input_text=diff)
-        print(f"created PR: {finalize_pr(args.repo_dir, branch, triage, issue)}")
+        print(f"created PR: {finalize_pr(args.repo_dir, args.repo, branch, triage, issue)}")
         return 0
 
     prompt = build_prompt(triage, args.repo_dir)
@@ -290,7 +290,7 @@ def main(argv: list[str]) -> int:
             return 0
         git(args.repo_dir, "checkout", "-B", branch)
         git(args.repo_dir, "apply", "--index", "-", input_text=diff)
-        print(f"created PR: {finalize_pr(args.repo_dir, branch, triage, issue)}")
+        print(f"created PR: {finalize_pr(args.repo_dir, args.repo, branch, triage, issue)}")
         return 0
 
     edits = extract_edits(content)
@@ -306,7 +306,7 @@ def main(argv: list[str]) -> int:
 
     git(args.repo_dir, "checkout", "-B", branch)
     apply_edits(args.repo_dir, edits)
-    print(f"created PR: {finalize_pr(args.repo_dir, branch, triage, issue)}")
+    print(f"created PR: {finalize_pr(args.repo_dir, args.repo, branch, triage, issue)}")
     return 0
 
 
