@@ -109,8 +109,9 @@ jobs:
           set -euo pipefail
           [ -s /tmp/reader ] || { echo "FAIL: reader 未生成"; exit 1; }
           [ -s /tmp/kubeconfig ] || { echo "FAIL: scoped kubeconfig 未生成"; exit 1; }
-          GH_TOKEN="$PROD_GH_TOKEN" gh secret set TALOS_READER_CONFIG_B64 -R "$GITHUB_REPOSITORY" < /tmp/reader
-          GH_TOKEN="$PROD_GH_TOKEN" gh secret set KUBECONFIG_B64 -R "$GITHUB_REPOSITORY" < /tmp/kubeconfig
+          # ai-triage 期望 base64（与 TALOSCONFIG_B64 一致）
+          base64 -w0 /tmp/reader | GH_TOKEN="$PROD_GH_TOKEN" gh secret set TALOS_READER_CONFIG_B64 -R "$GITHUB_REPOSITORY"
+          base64 -w0 /tmp/kubeconfig | GH_TOKEN="$PROD_GH_TOKEN" gh secret set KUBECONFIG_B64 -R "$GITHUB_REPOSITORY"
           echo "secrets set"
       - name: cleanup
         if: always()
