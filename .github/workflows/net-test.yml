@@ -1,0 +1,13 @@
+name: net-test
+on:
+  workflow_dispatch:
+jobs:
+  net:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe OCI public IP
+        run: |
+          set -x
+          timeout 5 bash -c 'echo > /dev/tcp/140.83.37.56/443' && echo "443 open" || echo "443 timeout/closed"
+          curl -vk --connect-timeout 5 https://140.83.37.56/ || true
+          curl -sS -o /dev/null -w 'objectstorage=%{http_code}\n' --max-time 8 https://objectstorage.ap-tokyo-1.oraclecloud.com || true
