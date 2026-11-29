@@ -25,6 +25,8 @@ apply-config --dry-run -> No changes.   (两台)
 - `clusters/poc/apps.yaml`、`clusters/poc/addons-kyverno.yaml`
 - `addons/kyverno/install.yaml`（Kyverno v1.20）
 - `artifact-push.yml`：push main 时 `flux push artifact` → SWR（CI 实测 success）
+- 插件（后续补齐）：`addons/ingress-nginx`（controller v1.15.1）、`addons/metrics-server`（v0.9.1，`--kubelet-insecure-tls`），对应 Kustomization `talos-poc-ingress` / `talos-poc-metrics` —— 均 Ready，`kubectl top nodes` 可用
+- Ingress 实测：`demo.local` → `demo-web`，返回 `ok`
 - 集群侧：GitRepository 已删除，OCIRepository Ready：
 
 ```
@@ -40,6 +42,14 @@ kyverno 4/4 Running；disallow-privileged Ready
 - `infra/terraform/huawei`：VPC / 默认安全组 / `kubespan-oci-talos4` 规则（import 块）
 - `infra/terraform/oci`：安全列表（import 块）
 - `tf-validate.yml`：fmt + `init -backend=false` + validate —— **两朵云均 success**
+- `tf-plan.yml`（import 块生效，实测）：
+
+```
+huawei: Plan: 5 to import, 0 to add, 3 to change, 0 to destroy
+oci:    Plan: 2 to import, 0 to add, 1 to change, 0 to destroy
+```
+
+3 处 in-place change 是未声明的可选属性（如 ECS/EIP 的附加字段），无 destroy。
 - etcd 快照 → OBS：
 
 ```
@@ -51,8 +61,17 @@ sha256 3c3dbe2248ca9c94801b48316ad949d95bbacda194addb645d2d9660be2f4a7a
 
 恢复流程见 `docs/backup-dr.md`（`talosctl bootstrap --recover-from`）。
 
+## 恢复演练（实测）
+
+`restore-drill.yml`：OBS 最新快照 → etcdutl 3.7.4 restore → 起 etcd → 读回：
+
+```
+recovered namespaces: default / flux-system / kube-system / poc-demo
+/registry/namespaces/poc-demo 存在
+```
+
 ## 当前不达标项（诚实记录）
 
-- `talos-verify` / `talos-apply` / `talos-upgrade` 工作流需要 `TS_API_KEY` 才能从 runner 加入 tailnet 访问节点 API；仓库里已配 `TALOSCONFIG_B64`，`TS_API_KEY` 需由持有者补。
-- 云资源 Terraform 只 import 了 S/G/VPC 与安全列表；ECS/EIP/OCI 实例待补（见 `infra/terraform/README.md` TODO）。
+- `talos-verify` / `talos-apply` / `talos-upgrade` 工作流需要 `TS_API_KEY` 才能从 runner 加入 tailnet 访问节点 API；仓库已配 `TALOSCONFIG_B64`，`TS_API_KEY` 需持有者补（本地已用 talosctl 跑通 verify）。
 - Flannel MTU（1200）与 CP 节点 IP（tailnet）仍是手工/隐式状态，未纳入声明。
+- `kyverno-reports-controller` 在本环境会周期性退出重启（admission/guardrail 不受影响），后续可缩容或调参。
