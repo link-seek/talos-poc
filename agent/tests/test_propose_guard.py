@@ -57,6 +57,20 @@ class ProposeGuardTest(unittest.TestCase):
         with self.assertRaises(propose.ProposeError):
             propose.check_paths(["talos/../../etc/passwd"])
 
+    def test_build_prompt_includes_target_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "docs"))
+            with open(os.path.join(tmp, "docs", "ai-ops.md"), "w", encoding="utf-8") as fh:
+                fh.write("SMOKE-MARKER\n")
+            triage = {
+                "root_cause": "x", "confidence": 0.5, "evidence": ["x"],
+                "suggested_change": {"target_file": "docs/ai-ops.md", "summary": "append"},
+                "needs_human": True,
+            }
+            prompt = propose.build_prompt(triage, tmp)
+            self.assertIn("SMOKE-MARKER", prompt)
+
     def test_reject_secret_like(self):
         with self.assertRaises(propose.ProposeError):
             propose.check_paths(["talos/secrets.yaml"])
