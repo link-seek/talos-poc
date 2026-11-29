@@ -49,10 +49,8 @@ resource "oci_core_security_list" "poc" {
     protocol = "17"
     source   = "129.203.168.107/32"
     udp_options {
-      destination_port_range {
-        min = 51820
-        max = 51820
-      }
+      min = 51820
+      max = 51820
     }
   }
 }
