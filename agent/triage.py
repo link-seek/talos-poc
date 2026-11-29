@@ -13,6 +13,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -35,6 +36,35 @@ DEFAULT_STUB = {
 
 class AgentError(Exception):
     pass
+
+
+SECRET_PATTERNS = (
+    (re.compile(r"(?i)\bauthorization\b\s*[:=]\s*(?:bearer\s+)?[^\s,;]+"), "authorization=***"),
+    (re.compile(r"(?i)\b(password|passwd|token|secret|api[_-]?key|access[_-]?key)\b\s*[:=]\s*([^\s,;]+)"), r"\1=***"),
+    (re.compile(r"(?i)\b(AK|SK)\s*[:=]\s*([A-Za-z0-9/+=]{16,})"), r"\1=***"),
+    (re.compile(r"-----BEGIN [A-Z ]+PRIVATE KEY-----.*?-----END [A-Z ]+PRIVATE KEY-----", re.S), "***PRIVATE KEY***"),
+)
+
+
+def redact(text: str) -> str:
+    if not isinstance(text, str):
+        return text
+    for pattern, replacement in SECRET_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def redact_result(result: dict) -> dict:
+    """评论是公开的（talos-poc 是 public），发出去之前统一脱敏。"""
+    out = json.loads(json.dumps(result, ensure_ascii=False))
+    out["root_cause"] = redact(out.get("root_cause", ""))
+    out["evidence"] = [redact(item) for item in out.get("evidence") or []]
+    change = out.get("suggested_change")
+    if isinstance(change, dict):
+        change["summary"] = redact(change.get("summary", ""))
+        if change.get("patch"):
+            change["patch"] = redact(change["patch"])
+    return out
 
 
 class StubLLM:
@@ -109,8 +139,8 @@ def run_agent(client, profiles: dict, user_context: str, max_steps: int = MAX_ST
                     "tool": name,
                     "params": params,
                     "exit_code": out.get("exit_code"),
-                    "stdout_head": (out.get("stdout") or "")[:800],
-                    "stderr_head": (out.get("stderr") or out.get("error") or "")[:400],
+                    "stdout_head": redact((out.get("stdout") or "")[:800]),
+                    "stderr_head": redact((out.get("stderr") or out.get("error") or "")[:400]),
                 })
                 content = json.dumps(out, ensure_ascii=False)
             messages.append({
@@ -203,6 +233,7 @@ def main(argv: list[str]) -> int:
             raise AgentError("需要 --context-text 或 --issue")
         result, tool_log = run_agent(llm, profiles, context, args.max_steps)
 
+    result = redact_result(result)
     body = render_markdown(result, tool_log)
     if args.output_json:
         with open(args.output_json, "w", encoding="utf-8") as fh:

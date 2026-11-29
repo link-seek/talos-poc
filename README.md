@@ -140,10 +140,7 @@ kubectl -n flux-system annotate gitrepository talos-poc reconcile.fluxcd.io/requ
 快速自检（不需要集群/模型）：
 
 ```bash
-python3 -m unittest discover -s agent/tests -v
-python3 policy/check_manifests.py apps clusters
-python3 agent/triage.py --stub --dry-run
-python3 agent/eval/eval.py --selftest
+./scripts/verify.sh
 ```
 
 ## 目录

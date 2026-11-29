@@ -25,6 +25,13 @@ jobs:
         run: python3 talos/check_nodes.py
       - name: eval selftest
         run: python3 agent/eval/eval.py --selftest
+      - name: actionlint
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz" \
+            -o /tmp/actionlint.tgz
+          tar xzf /tmp/actionlint.tgz -C /tmp actionlint
+          /tmp/actionlint -color
       - name: kyverno policy smoke
         run: |
           set -euo pipefail

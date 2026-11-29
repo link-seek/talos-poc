@@ -163,6 +163,8 @@ Service selector 不匹配。真跑模型：`gh workflow run ai-eval.yml -f kind
   不保证"业务正确"。所以 PR 必须人看。
 - triage 的集群输出是不可信输入，已按"数据而非指令"处理，但 prompt
   injection 没有 100% 解法；所以写权限被物理隔离到另一个 job。
+- `talos-poc` 是 public：triage 评论会公开。已做 secret 正则脱敏、并从工具面
+  移除 `configmaps`；生产环境应改为私有 issue 或 workflow artifact 传递。
 - 2 节点 POC 的"渐进"退化为"逐台"；3 节点以上再谈 canary。
 
 ## 9. 与社区对照

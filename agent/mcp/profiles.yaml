@@ -76,7 +76,6 @@ k8s:
             - events
             - nodes
             - namespaces
-            - configmaps
             - kustomizations.kustomize.toolkit.fluxcd.io
             - gitrepositories.source.toolkit.fluxcd.io
             - ocirepositories.source.toolkit.fluxcd.io
@@ -101,7 +100,6 @@ k8s:
             - endpoints
             - endpointslices
             - events
-            - configmaps
         namespace:
           default: poc-demo
         output:

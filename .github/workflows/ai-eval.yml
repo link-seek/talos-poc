@@ -29,6 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
+      KUBECONFIG: /home/runner/.kube/config
       LITELLM_BASE_URL: ${{ secrets.LITELLM_BASE_URL }}
       LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
       AGENT_MODEL: ${{ vars.AGENT_MODEL }}
