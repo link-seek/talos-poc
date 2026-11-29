@@ -27,6 +27,26 @@ Talos POC：
 - `apps/kyverno-policy.yaml` 的 `disallow-privileged` 是 **cluster-wide**。
 - 2 节点：华为 CP + OCI worker；跨云走 KubeSpan/Tailscale。
 
+
+## 1.1 官方口径（Sidero 文档）
+
+Sidero 的 Storage 文档没有一句“NFS 必须在集群外”的硬性规定，但三条原文已经把方向说死：
+
+1. **NFS 章节**：
+   > "NFS is slow, has all kinds of bottlenecks involving contention, distributed locking, single points of service, and more. However, it is supported by a wide variety of systems, such as NetApp storage arrays."
+   >
+   > "The NFS client is part of the `kubelet` image maintained by the Talos team."
+
+2. **mount-many 警告**：
+   > "Please note that *most* people should not use mount-many semantics. NFS is pervasive because it is old and easy, *not* because it is a good idea. There are all manner of locking, performance, change control, and reliability concerns inherent in *any* mount-many situation, so we **strongly** recommend you avoid this method."
+
+3. **参考架构（2025-05/2025-06）**：
+   > "Alternatively, storage outside of the cluster can be consumed within a cluster, using providers such as: nfs-subdir-external-provisioner / csi-driver-iscsi."
+
+同时，Talos 默认镜像**不带 `nfsd`**（NFS server），只有 NFS client；要在节点上跑 NFS server 得加 `siderolabs/nfsd`（extra）+ `nfs-server`/`nfs-utils`（contrib）扩展。
+
+**所以官方推荐的实际形态是**：NFS server 在 Talos 集群之外（NAS/NetApp/另一个集群），Talos 里只跑 `nfs-subdir-external-provisioner` 或 NFS CSI 做消费端。路径 A 正是这个形态；路径 B 属于“能跑，但要加非 core 扩展”，不在官方推荐范围内。
+
 ## 2. 两种“搬”的定义
 
 | | A：只搬消费端 | B：连 server 一起搬 |
