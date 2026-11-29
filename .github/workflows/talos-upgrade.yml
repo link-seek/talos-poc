@@ -1,10 +1,12 @@
 name: talos-upgrade
-# 串行升级：先 etcd 快照，再逐台 upgrade，最后健康检查。
+# 串行升级（fail-fast）：每台升级前做 etcd 快照，任一台 health 失败立即停。
+# 生产闸门：GitHub Environment `nodes-prod` 配置 required reviewers；
+# matrix + max-parallel=1 让每台都是一个独立 deployment，逐台人工批准。
 on:
   workflow_dispatch:
     inputs:
       node:
-        description: "节点名或 all"
+        description: "节点名或 all（all 也是逐台，失败即停）"
         required: true
         default: all
       image:
@@ -17,13 +19,42 @@ concurrency:
   group: talos-upgrade
   cancel-in-progress: false
 jobs:
-  upgrade:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    outputs:
+      nodes: ${{ steps.list.outputs.nodes }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        env:
+          NODE: ${{ inputs.node }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, yaml
+          sel = os.environ["NODE"]
+          nodes = yaml.safe_load(open("talos/nodes.yaml"))["nodes"]
+          picked = [n["name"] for n in nodes if sel in ("all", n["name"])]
+          if not picked:
+              raise SystemExit(f"没有匹配的节点: {sel}")
+          print("nodes=" + json.dumps(picked))
+          PY
+
+  upgrade:
+    needs: prepare
+    if: ${{ needs.prepare.outputs.nodes != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: nodes-prod
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        node: ${{ fromJSON(needs.prepare.outputs.nodes) }}
     env:
       TS_API_KEY: ${{ secrets.TS_API_KEY }}
       TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
-      NODE: ${{ inputs.node }}
+      NODE: ${{ matrix.node }}
       IMAGE: ${{ inputs.image }}
     steps:
       - uses: actions/checkout@v4
@@ -49,23 +80,30 @@ jobs:
           [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
           echo "::add-mask::$KEY"
           sudo tailscale up --authkey="$KEY" --hostname="ci-talosup-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
-      - name: snapshot + upgrade
+      - name: snapshot + upgrade + health (fail-fast)
         env:
           TALOSCONFIG: /home/runner/.talos/config
         run: |
           set -euo pipefail
-          CP="$(python3 -c "import yaml;print([n['talos_endpoint'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")"
-          echo "== etcd snapshot =="
-          talosctl -e "$CP" -n "$CP" etcd snapshot "/tmp/etcd-$(date +%Y%m%d-%H%M%S).db"
+          read -r EP ROLE <<<"$(python3 -c "import yaml;n=[x for x in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if x['name']=='$NODE'][0];print(n['talos_endpoint'],n['role'])")"
           IMG="${IMAGE:-}"
           if [ -z "$IMG" ]; then
             IMG="factory.talos.dev/metal-installer/$(cat talos/schematic-id):$(cat talos/version)"
           fi
-          echo "image=$IMG"
-          mapfile -t NODES < <(python3 -c "import yaml;print('\n'.join(n['name'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if '$NODE' in ('all','$NODE')))")
-          for n in "${NODES[@]}"; do
-            ep="$(python3 -c "import yaml;print([x['talos_endpoint'] for x in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if x['name']=='$n'][0])")"
-            echo "== upgrading $n =="
-            talosctl -e "$ep" -n "$ep" upgrade --image "$IMG" --wait
-            talosctl -e "$ep" -n "$ep" health --wait-timeout 5m || true
-          done
+          if [ "$ROLE" = "controlplane" ]; then
+            echo "== etcd snapshot before $NODE =="
+            talosctl -e "$EP" -n "$EP" etcd snapshot "/tmp/etcd-${NODE}-$(date +%Y%m%d-%H%M%S).db"
+          fi
+          echo "== upgrading $NODE ($EP) image=$IMG =="
+          talosctl -e "$EP" -n "$EP" upgrade --image "$IMG" --wait
+          echo "== health $NODE =="
+          talosctl -e "$EP" -n "$EP" health --wait-timeout 5m
+          echo "== $NODE OK =="
+      - name: upload etcd snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: etcd-snapshot-${{ matrix.node }}-${{ github.run_id }}
+          path: /tmp/etcd-*.db
+          if-no-files-found: ignore
+          retention-days: 7

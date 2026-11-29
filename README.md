@@ -125,6 +125,27 @@ talosctl --talosconfig <talosconfig> -e 100.99.14.109 -n 100.99.14.109 version
 kubectl -n flux-system annotate gitrepository talos-poc reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite
 ```
 
+## AI 运维半边
+
+只读诊断 + PR 提案；集群写操作仍由流水线 + 人工闸门执行。详见 `docs/ai-ops.md`。
+
+- `agent/mcp/profiles.yaml`：唯一只读工具面（talos / k8s / flux），无 apply/upgrade/reset
+- `agent/triage.py`：issue → 只读排障 → 结构化根因（base64 藏在评论里）
+- `agent/propose.py`：triage JSON → 最小 diff → 路径白名单 + 仓内校验 → PR（零集群权限）
+- `apps/kyverno-policy.yaml`：6 条 CEL 策略（privileged/hostNamespace/hostPath/resources/latest/registry）
+- `policy/check_manifests.py`：PR 阶段同规则检查；`talos/check_nodes.py`：节点声明校验
+- `policy/k8s/ai-triage-rbac.yaml`：只读 SA（手工 apply，不进 Flux）
+- CI：`ai-triage`（label `ai-triage`）、`ai-propose`（label `ai-propose`）、`ai-eval`、`policy-check`
+
+快速自检（不需要集群/模型）：
+
+```bash
+python3 -m unittest discover -s agent/tests -v
+python3 policy/check_manifests.py apps clusters
+python3 agent/triage.py --stub --dry-run
+python3 agent/eval/eval.py --selftest
+```
+
 ## 目录
 
 - `apps/kyverno-policy.yaml`：Kyverno `ValidatingPolicy`（禁止特权 Pod）
@@ -141,7 +162,7 @@ infra/terraform/  云资源（import 现有）
 docs/             交付记录（codify / backup-dr / rollout）
 ```
 
-CI：`talos-verify`（漂移）、`talos-apply`（dry-run/try）、`talos-upgrade`（快照+串行）、`artifact-push`（SWR 制品）、`tf-validate`。
+CI：`talos-verify`（漂移）、`talos-apply`（dry-run/try）、`talos-upgrade`（快照+逐台+失败即停+Environment 审批）、`artifact-push`（SWR 制品）、`tf-validate`、`policy-check`、`ai-triage`、`ai-propose`、`ai-eval`。
 
 详见 `docs/gitops-rollout.md`。
 ## server / agent 对照
