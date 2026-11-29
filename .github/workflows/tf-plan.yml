@@ -30,7 +30,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.oci"
-          printf '%s' "$OCI_KEY_B64" | base64 -d > "$HOME/.oci/key.pem"
+          if printf '%s' "$OCI_KEY_B64" | head -c 11 | grep -q -- "-----BEGIN"; then
+            printf '%s' "$OCI_KEY_B64" > "$HOME/.oci/key.pem"
+          else
+            printf '%s' "$OCI_KEY_B64" | base64 -d > "$HOME/.oci/key.pem"
+          fi
           chmod 600 "$HOME/.oci/key.pem"
           echo "OCI_KEY_PATH=$HOME/.oci/key.pem" >> "$GITHUB_ENV"
       - name: oci plan
