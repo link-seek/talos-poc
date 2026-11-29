@@ -85,9 +85,9 @@ resource "huaweicloud_vpc_eip" "poc" {
     type = "5_cn-north-9-ies-dmxnz"
   }
   bandwidth {
-    name       = "poc-eip"
-    size       = 5
-    share_type = "PER"
+    name       = "ies-bandwidth-cn-north-9-ies-dmxnz"
+    size       = 100
+    share_type = "WHOLE"
   }
 }
 
