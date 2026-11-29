@@ -47,7 +47,15 @@ def expected_docs(node, version, schematic_id):
         "TS_AUTHKEY": "ignored",
         "VERSION": version,
     }
-    docs = []
+    docs = [{
+        "apiVersion": "v1alpha1",
+        "kind": "KubeNodeConfig",
+        "taints": {},
+        "nodeIP": {"validSubnets": [node["node_cidr"]]},
+        "labels": ({"node-role.kubernetes.io/control-plane": "",
+                    "node.kubernetes.io/exclude-from-external-load-balancers": ""}
+                   if node["role"] == "controlplane" else {}),
+    }]
     for d in load_patch_docs():
         d = subst(d, env)
         if d.get("kind") == "ExtensionServiceConfig":
@@ -107,6 +115,9 @@ def compare(node, version, schematic_id, managed, live_docs):
                 a, b = env_value(want.get("environment"), key), env_value(got.get("environment"), key)
             else:
                 a, b = field(want, path), field(got, path)
+            if path in ("labels", "taints"):
+                a = a or {}
+                b = b or {}
             if a != b:
                 problems.append("%s.%s: want=%r got=%r" % (kind, path, a, b))
     # machine-level

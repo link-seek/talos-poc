@@ -90,6 +90,14 @@ def apply_patches(config_path, node, version, schematic_id, out_path, authkey=""
     # install image 由 schematic + version 决定
     docs = [d for d in yaml.safe_load_all(open(cur)) if d]
     for d in docs:
+        if d.get("kind") == "KubeNodeConfig":
+            d["taints"] = {}
+            d["nodeIP"] = {"validSubnets": [node["node_cidr"]]}
+            if node["role"] == "controlplane":
+                d["labels"] = {
+                    "node-role.kubernetes.io/control-plane": "",
+                    "node.kubernetes.io/exclude-from-external-load-balancers": "",
+                }
         if d.get("kind") == "UnattendedInstallConfig":
             d.setdefault("installer", {})["image"] = (
                 "factory.talos.dev/metal-installer/%s:%s" % (schematic_id, version))
