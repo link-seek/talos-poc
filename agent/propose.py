@@ -126,15 +126,28 @@ def fetch_triage_from_issue(repo: str, issue: int) -> dict:
     raise ProposeError(f"issue #{issue} 里没有 ai-triage 结果")
 
 
-def build_prompt(triage: dict) -> str:
+def build_prompt(triage: dict, repo_dir: str = ".") -> str:
     with open(PROMPT_PATH, encoding="utf-8") as fh:
         system = fh.read()
-    return (
+    prompt = (
         system
         + "\n\n## 本次 triage 结果\n\n```json\n"
         + json.dumps(triage, ensure_ascii=False, indent=2)
         + "\n```\n"
     )
+    change = triage.get("suggested_change") or {}
+    target = change.get("target_file")
+    if target:
+        path = os.path.join(repo_dir, target)
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                content = fh.read()[:8000]
+            prompt += (
+                f"\n\n## 目标文件当前内容（{target}）\n\n```\n"
+                + content
+                + "\n```\n\n请基于以上内容输出可 `git apply` 的最小 diff。"
+            )
+    return prompt
 
 
 def create_pr(repo: str, repo_dir: str, branch: str, diff: str, triage: dict, issue: int) -> str:
@@ -194,7 +207,7 @@ def main(argv: list[str]) -> int:
     else:
         raise ProposeError("需要 --triage-file 或 --from-issue")
 
-    prompt = build_prompt(triage)
+    prompt = build_prompt(triage, args.repo_dir)
     if args.stub_diff:
         if os.path.exists(args.stub_diff):
             with open(args.stub_diff, encoding="utf-8") as fh:
