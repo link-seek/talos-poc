@@ -32,7 +32,25 @@ python3 talos/render.py --from-live --out out   # 或 --base（secrets）
 talosctl -n <node> apply-config --file out/<node>.yaml
 ```
 
-> 注意：本演练**未在现网执行** reset（单控制面，会中断集群）。恢复流程按官方 `--recover-from` 语义编写。
+> 注意：`reset` 未在现网执行（单控制面会中断集群）。恢复流程按官方 `--recover-from` 语义编写。
+
+## 离线恢复演练（CI 实测，`restore-drill.yml`）
+
+不复位现网节点，而是在 GitHub runner 上做「快照 → 恢复 → 起 etcd → 读回数据」：
+
+```
+== snapshot status ==   (etcdutl 3.7.4)
+== recovered namespaces ==
+default
+flux-system
+kube-system
+poc-demo
+== poc-demo present ==
+/registry/namespaces/poc-demo
+== total keys == 640+
+```
+
+工作流：`.github/workflows/restore-drill.yml`（手工触发，可从 OBS 指定快照）。
 
 ## 从零重建清单
 
