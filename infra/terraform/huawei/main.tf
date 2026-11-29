@@ -77,8 +77,6 @@ resource "huaweicloud_compute_instance" "poc" {
   availability_zone = "cn-north-9-ies-dmxnz"
   security_groups = ["default"]
 
-  delete_eip_on_termination = true
-  stop_before_destroy = false
 
   network {
     uuid = "3332602e-ed34-4ecf-908e-21fac04f7386"
