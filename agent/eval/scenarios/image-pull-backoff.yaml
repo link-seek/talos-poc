@@ -15,7 +15,7 @@ manifest: |
   spec:
     containers:
       - name: app
-        image: swr.cn-north-9.myhuaweicloud.com/link-seek/does-not-exist:0
+        image: invalid.local/nope:0
         resources:
           requests: {cpu: 10m, memory: 16Mi}
           limits: {cpu: 100m, memory: 64Mi}

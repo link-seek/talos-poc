@@ -23,7 +23,7 @@ from agent import commands, llm, schema  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROMPT_PATH = os.path.join(ROOT, "agent", "prompts", "triage.md")
-MAX_STEPS = 8
+MAX_STEPS = 12
 
 DEFAULT_STUB = {
     "root_cause": "stub: 未连接集群，仅验证链路",
