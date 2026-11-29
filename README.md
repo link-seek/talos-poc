@@ -144,3 +144,12 @@ docs/             交付记录（codify / backup-dr / rollout）
 CI：`talos-verify`（漂移）、`talos-apply`（dry-run/try）、`talos-upgrade`（快照+串行）、`artifact-push`（SWR 制品）、`tf-validate`。
 
 详见 `docs/gitops-rollout.md`。
+## server / agent 对照
+
+| k3s | Talos | 本集群 |
+|---|---|---|
+| server | `machine.type: controlplane` | `host-192-168-1-76` |
+| agent | `machine.type: worker` | `talos-nh6-3nd` |
+
+Talos 是整机 OS：同一镜像，角色由 machine config 决定（`talos/nodes.yaml` 的 `role`），不是"在已有系统上装 agent"。
+K8s 侧的 role label / taint 由 `KubeNodeConfig` 声明（`talos/render.py` 后处理 + `managed-keys.yaml` 校验）。

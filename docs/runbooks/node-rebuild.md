@@ -1,0 +1,39 @@
+# 节点重建手册（worker / controlplane）
+
+> 适用：实例被销毁、换公网 IP、需要重装 Talos。
+
+## 0. 前置
+
+- 新节点公网 IP（下文 `<NEW_IP>`）
+- `TS_API_KEY`（或从 `link-seek/infra` 的 `ts-mint` 签一次性 key）
+- 华为 SG 管理权限（`vpc:securityGroupRules:create`）
+
+## 1. 改声明 + 渲染
+
+```bash
+# 先改 talos/nodes.yaml 里该节点的 public_ip / node_cidr
+python3 talos/render.py --from-live --out out      # 或 --base（base 来自 CI Secret）
+```
+
+## 2. 安装 Talos
+
+- 华为：`talosctl apply-config --insecure -n <NEW_IP> -f out/<node>.yaml`
+- OCI：cloud-init + kexec（见 `docs/backup-dr.md`）
+
+## 3. 重建后收尾
+
+```bash
+# a) OCI IP 变了：同步华为 SG 规则 + worker 的 KubeSpan 端点
+HUAWEI_SG_AK=... HUAWEI_SG_SK=... scripts/sync-oci-endpoint.sh
+
+# b) tailnet 设备重新打 tag:oci
+scripts/retag-tailnet.sh talos-poc-worker
+```
+
+## 4. 验证
+
+```bash
+python3 talos/verify.py --talosconfig ~/.talos/config   # 0 drift
+kubectl get nodes -o wide                               # 2/2 Ready
+talosctl -e <CP> -n <CP> get kubespanpeerstatuses       # up
+```
