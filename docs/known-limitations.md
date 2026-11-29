@@ -6,9 +6,9 @@
 | 持久存储 | ❌ 未做 | 没有 StorageClass/CSI，有状态业务不能上。需要 Longhorn（`iscsi-tools`/`util-linux` 扩展）或云盘 CSI |
 | 跨云链路 | ⚠️ 10–20% 丢包 | 公网 UDP 跨境质量；要稳定需 VPN/专线，或回 L0 让 tailnet 兜底 |
 | Talos CI | ⚠️ 缺 secret | `talos-verify/apply/upgrade` 需要 `TS_API_KEY` 才能进 tailnet；`render --base` 需要 base config secret |
-| Flannel MTU | ⚠️ 手工 | `kube-flannel-cfg` MTU=1200 是手工改的，Talos 重建会回到 1420（KubeSpan 1280 下会碎包） |
-| OCI 公网 IP | ✅ 有脚本 | 实例重建后 IP 变：`scripts/sync-oci-endpoint.sh` 同步 SG + KubeSpan 端点 |
-| tailnet 重打 tag | ✅ 有脚本 | `scripts/retag-tailnet.sh`（调用 infra 仓的 `ts-acl-apply`） |
+| Flannel MTU | ✅ 已纳管 | `addons/flannel-mtu` 由 Flux 管 `kube-flannel-cfg`（MTU=1200），Talos 重建后自动纠偏 |
+| OCI 公网 IP | ✅ 已验证 | 实例重建后 IP 变：`scripts/sync-oci-endpoint.sh` 同步 SG + KubeSpan 端点 |
+| tailnet 重打 tag | ✅ 已验证 | `scripts/retag-tailnet.sh`（调用 infra 仓的 `ts-acl-apply`） |
 | Kyverno reports | ✅ 已稳定 | 网络/DNS 故障修复后 0 重启；如再抖可缩容该 controller |
 | 单节点调度 | ✅ 已声明 | `KubeNodeConfig.taints: {}`，不再依赖手工 `kubectl taint` |
 | CP node IP | ✅ 已声明 | `KubeNodeConfig.nodeIP.validSubnets: 192.168.1.0/24`，不再依赖 tailnet 地址 |
