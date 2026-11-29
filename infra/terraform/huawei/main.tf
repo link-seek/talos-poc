@@ -1,0 +1,53 @@
+# 华为云资源纳管（import 现有，不改动现状）。
+# 只覆盖 POC 里「手工敲过、重建会丢」的资源：VPC / 安全组 / KubeSpan 入站规则。
+terraform {
+  required_version = ">= 1.6.0"
+  required_providers {
+    huaweicloud = { source = "huaweicloud/huaweicloud", version = "~> 1.70" }
+  }
+}
+
+variable "region" { type = string, default = "cn-north-9" }
+variable "ak" { type = string, sensitive = true, default = "" }
+variable "sk" { type = string, sensitive = true, default = "" }
+
+provider "huaweicloud" {
+  region     = var.region
+  access_key = var.ak
+  secret_key = var.sk
+}
+
+resource "huaweicloud_vpc" "poc" {
+  name = "vpc-default"
+  cidr = "192.168.0.0/16"
+}
+
+resource "huaweicloud_networking_secgroup" "poc" {
+  name = "default"
+}
+
+# 这条就是本次手工加的 KubeSpan 入站规则；纳管后重建/换 IP 只改 PR。
+resource "huaweicloud_networking_secgroup_rule" "kubespan_oci" {
+  security_group_id = "bdc71f16-858c-4c30-aadc-2cc4a200c1c8"
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "udp"
+  ports             = "51820"
+  remote_ip_prefix  = "129.203.168.107/32"
+  description       = "kubespan-oci-talos4"
+}
+
+import {
+  to = huaweicloud_vpc.poc
+  id = "ab64784e-1fd6-49c8-a693-0b317169496c"
+}
+
+import {
+  to = huaweicloud_networking_secgroup.poc
+  id = "bdc71f16-858c-4c30-aadc-2cc4a200c1c8"
+}
+
+import {
+  to = huaweicloud_networking_secgroup_rule.kubespan_oci
+  id = "63d9a1d5-917d-48d7-8de7-7da1c5e67170"
+}
