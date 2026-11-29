@@ -4,3 +4,4 @@ resources:
   - kyverno-policy.yaml
   - demo.yaml
   - edge-oci.yaml
+  - ingress-demo.yaml
