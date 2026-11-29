@@ -27,6 +27,12 @@ variable "compartment_ocid" {
 variable "vcn_id" {
   type = string
 }
+variable "private_key" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
 variable "region" {
   type    = string
   default = "ap-tokyo-1"
@@ -37,6 +43,7 @@ provider "oci" {
   user_ocid        = var.user_ocid
   fingerprint      = var.fingerprint
   private_key_path = var.private_key_path
+  private_key      = var.private_key != "" ? var.private_key : null
   region           = var.region
 }
 
@@ -58,4 +65,16 @@ resource "oci_core_security_list" "poc" {
 import {
   to = oci_core_security_list.poc
   id = "ocid1.securitylist.oc1.ap-tokyo-1.aaaaaaaavuqilwikuthemakumjdreic5hgha3ji2copu4lswogi25fzqlwea"
+}
+
+resource "oci_core_instance" "poc" {
+  availability_domain = "NhMH:AP-TOKYO-1-AD-1"
+  compartment_id      = var.compartment_ocid
+  shape               = "VM.Standard.E2.1.Micro"
+  display_name        = "vm-edge-talos"
+}
+
+import {
+  to = oci_core_instance.poc
+  id = "ocid1.instance.oc1.ap-tokyo-1.anxhiljrrk7og6qcrjql6a37bcupri5rhak3pcq745cfti3twknwbpweukcq"
 }
