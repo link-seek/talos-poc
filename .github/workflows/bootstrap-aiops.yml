@@ -62,9 +62,16 @@ jobs:
         run: |
           set -euo pipefail
           CP="$(python3 -c "import yaml;print([n['talos_endpoint'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")"
+          PRIVATE_IP="$(python3 -c "import yaml;print([n['address'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")"
+          echo "CP=$CP" >> "$GITHUB_ENV"
+          echo "PRIVATE_IP=$PRIVATE_IP" >> "$GITHUB_ENV"
           talosctl -n "$CP" -e "$CP" version
           talosctl -n "$CP" -e "$CP" config new /tmp/reader --roles os:reader --crt-ttl 720h
           talosctl -n "$CP" -e "$CP" kubeconfig /tmp/kubeconfig-admin --force
+          # talosctl 写的是私网 IP；runner 走 tailnet，连接改 $CP，证书仍按私网 IP 校验。
+          CLUSTER="$(kubectl --kubeconfig /tmp/kubeconfig-admin config view -o jsonpath='{.clusters[0].name}')"
+          kubectl --kubeconfig /tmp/kubeconfig-admin config set-cluster "$CLUSTER" \
+            --server="https://$CP:6443" --tls-server-name="$PRIVATE_IP"
           kubectl --kubeconfig /tmp/kubeconfig-admin get nodes
           echo "read-only access OK"
       - name: apply read-only RBAC
@@ -73,7 +80,6 @@ jobs:
           set -euo pipefail
           kubectl --kubeconfig /tmp/kubeconfig-admin apply -f policy/k8s/ai-triage-rbac.yaml
           TOKEN="$(kubectl --kubeconfig /tmp/kubeconfig-admin -n ai-ops create token ai-triage --duration=2160h)"
-          SERVER="$(kubectl --kubeconfig /tmp/kubeconfig-admin config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
           CA="$(kubectl --kubeconfig /tmp/kubeconfig-admin config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')"
           cat > /tmp/kubeconfig <<EOF
           apiVersion: v1
@@ -81,8 +87,9 @@ jobs:
           clusters:
             - name: talos-poc
               cluster:
-                server: ${SERVER}
+                server: https://${CP}:6443
                 certificate-authority-data: ${CA}
+                tls-server-name: ${PRIVATE_IP}
           users:
             - name: ai-triage
               user:
