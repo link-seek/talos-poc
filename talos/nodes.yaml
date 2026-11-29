@@ -1,0 +1,17 @@
+# 节点身份唯一声明源。talos_endpoint 用 tailnet IP（CI runner 会加入 tailnet）。
+version_file: talos/version
+nodes:
+  - name: host-192-168-1-76
+    role: controlplane
+    address: 192.168.1.76
+    public_ip: 121.37.127.178
+    talos_endpoint: 100.123.248.30
+    install_disk: /dev/vda
+    tailscale_hostname: talos-poc-cp
+  - name: talos-nh6-3nd
+    role: worker
+    address: 10.0.0.248
+    public_ip: 129.203.168.107
+    talos_endpoint: 100.99.14.109
+    install_disk: /dev/sda
+    tailscale_hostname: talos-poc-worker

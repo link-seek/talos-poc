@@ -1,0 +1,8 @@
+apiVersion: v1alpha1
+kind: ResolverConfig
+nameservers:
+  - address: 223.5.5.5
+  - address: 119.29.29.29
+hostDNS:
+  enabled: true
+  forwardKubeDNSToHost: true
