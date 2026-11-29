@@ -204,3 +204,5 @@ Service selector 不匹配。真跑模型：`gh workflow run ai-eval.yml -f kind
 模型接入注意：OpenCode Go 要求每个会话发稳定的 `x-opencode-session`，且 API
 model id 用原生 `beam-free`（不是 CLI 的 `opencode-go/beam-free`）。`agent/llm.py`
 已处理这两点。
+
+smoke test
