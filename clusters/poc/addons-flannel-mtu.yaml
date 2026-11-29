@@ -1,0 +1,14 @@
+# 保证 flannel MTU 恒定（Talos 重建后会回到 1420，这里由 Flux 纠偏）。
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: talos-poc-flannel-mtu
+  namespace: flux-system
+spec:
+  interval: 5m
+  path: ./addons/flannel-mtu
+  prune: false
+  force: true
+  sourceRef:
+    kind: OCIRepository
+    name: talos-poc-manifests
