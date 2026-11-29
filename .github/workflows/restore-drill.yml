@@ -42,12 +42,19 @@ jobs:
           echo "== snapshot status =="
           etcdutl snapshot status snapshot.db -w table
           rm -rf /tmp/etcd-data
-          etcdutl snapshot restore snapshot.db --data-dir /tmp/etcd-data
-          nohup etcd --data-dir /tmp/etcd-data \
+          etcdutl snapshot restore snapshot.db --data-dir /tmp/etcd-data \
+            --name default --initial-cluster default=http://127.0.0.1:2380 \
+            --initial-advertise-peer-urls http://127.0.0.1:2380 \
+            --initial-cluster-token poc-restore
+          nohup etcd --data-dir /tmp/etcd-data --name default \
             --listen-client-urls http://127.0.0.1:2379 --advertise-client-urls http://127.0.0.1:2379 \
             --listen-peer-urls http://127.0.0.1:2380 --initial-advertise-peer-urls http://127.0.0.1:2380 \
-            --initial-cluster default=http://127.0.0.1:2380 > /tmp/etcd.log 2>&1 &
-          for i in $(seq 1 30); do etcdctl --endpoints=127.0.0.1:2379 endpoint health && break; sleep 1; done
+            --initial-cluster default=http://127.0.0.1:2380 \
+            --initial-cluster-token poc-restore --force-new-cluster > /tmp/etcd.log 2>&1 &
+          ok=0
+          for i in $(seq 1 30); do etcdctl --endpoints=127.0.0.1:2379 endpoint health >/dev/null 2>&1 && { ok=1; break; }; sleep 1; done
+          if [ "$ok" != 1 ]; then echo "== etcd log =="; tail -40 /tmp/etcd.log; exit 1; fi
+          etcdctl --endpoints=127.0.0.1:2379 endpoint health
           echo "== recovered namespaces =="
           etcdctl --endpoints=127.0.0.1:2379 get /registry/namespaces --prefix --keys-only | sed 's#/registry/namespaces/##' | grep -v '^$' | head -20
           echo "== poc-demo present =="
