@@ -14,5 +14,9 @@ documents:
   - environment[TS_HOSTNAME]
   - environment[TS_AUTH_ONCE]
   - environment[TS_EXTRA_ARGS]
+  KubeNodeConfig:
+  - taints
+  - nodeIP.validSubnets
+  - labels
 machine:
 - certSANs
