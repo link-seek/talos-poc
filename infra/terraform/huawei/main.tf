@@ -75,7 +75,7 @@ resource "huaweicloud_compute_instance" "poc" {
   availability_zone = "cn-north-9-ies-dmxnz"
   security_groups   = ["default"]
 
-  networks {
+  network {
     uuid = "04e17434-cce2-4bb9-b7aa-71f97dbc879a"
   }
 }
