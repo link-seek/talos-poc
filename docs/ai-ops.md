@@ -68,7 +68,8 @@ issue label=ai-triage
 |---|---|---|---|
 | `TALOS_READER_CONFIG_B64` | Talos `os:reader` | triage 只读 | 30 天 |
 | `KUBECONFIG_B64` | SA `ai-triage` + `ai-triage-readonly` | triage 只读 | 90 天 |
-| `LITELLM_BASE_URL` / `LITELLM_API_KEY` | 网关 | 模型调用 | 按网关 |
+| `LITELLM_BASE_URL` / `LITELLM_API_KEY` | 网关 | 模型调用（首选） | 按网关 |
+| `OPENCODE_API_KEY` | OpenCode 推理 API | 网关不可达时的 fallback（org secret） | 按 org |
 | `AGENT_MODEL`（var） | — | 模型名 | — |
 | `TALOSCONFIG_B64` | `os:admin` | 仅 upgrade/apply | 已有 |
 | `TS_API_KEY` | Tailscale | 临时入网 | 已有 |

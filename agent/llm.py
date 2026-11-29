@@ -25,15 +25,27 @@ def chat(
     api_key: str | None = None,
     timeout: int = 180,
 ) -> dict:
-    base = base_url or os.environ.get("LITELLM_BASE_URL") or os.environ.get("OPENAI_BASE_URL")
-    key = api_key or os.environ.get("LITELLM_API_KEY") or os.environ.get("OPENAI_API_KEY")
+    base = (
+        base_url
+        or os.environ.get("LITELLM_BASE_URL")
+        or os.environ.get("OPENAI_BASE_URL")
+        or os.environ.get("OPENCODE_BASE_URL")
+        or ("https://opencode.ai/inference/go/openai/v1" if os.environ.get("OPENCODE_API_KEY") else None)
+    )
+    key = (
+        api_key
+        or os.environ.get("LITELLM_API_KEY")
+        or os.environ.get("OPENAI_API_KEY")
+        or os.environ.get("OPENCODE_API_KEY")
+    )
     if not base:
-        raise LLMError("缺少 LITELLM_BASE_URL / OPENAI_BASE_URL")
+        raise LLMError("缺少 LITELLM_BASE_URL / OPENAI_BASE_URL / OPENCODE_API_KEY")
     if not key:
-        raise LLMError("缺少 LITELLM_API_KEY / OPENAI_API_KEY")
+        raise LLMError("缺少 LITELLM_API_KEY / OPENAI_API_KEY / OPENCODE_API_KEY")
 
+    default_model = "opencode-go/beam-free" if os.environ.get("OPENCODE_API_KEY") else "gpt-4o-mini"
     payload = {
-        "model": model or os.environ.get("AGENT_MODEL", "gpt-4o-mini"),
+        "model": model or os.environ.get("AGENT_MODEL") or default_model,
         "messages": messages,
         "temperature": 0,
     }
