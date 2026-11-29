@@ -1,0 +1,58 @@
+# 全声明式 GitOps 四阶段交付记录（2026-11-29）
+
+## 阶段 1：节点配置进 Git
+
+- 目录：`talos/`（version / schematic / nodes / patches / managed-keys / render.py / verify.py）
+- 工作流：`talos-verify.yml`（只读漂移）、`talos-apply.yml`（dry-run / try）、`talos-upgrade.yml`（快照 + 串行）
+- 实测：`26 checks`，发现 **4 处真实漂移**（CP `install.image` 仍指旧 schematic；worker 缺 resolvers / `TS_EXTRA_ARGS` / 自身 certSANs）
+
+## 阶段 2：收敛漂移
+
+- 渲染：`python3 talos/render.py --from-live --out out`（完整配置，不做 patch 活节点）
+- 应用：`talosctl apply-config --mode=no-reboot`（两台）
+- 结果：
+
+```
+== host-192-168-1-76 (controlplane): 13 checks, OK
+== talos-nh6-3nd (worker): 13 checks, OK
+RESULT: checks=26 drift=0 errors=0
+apply-config --dry-run -> No changes.   (两台)
+```
+
+## 阶段 3：Flux 源切 SWR OCI + Kyverno 纳管
+
+- `clusters/poc/flux-system/ocirepo.yaml`（OCIRepository + `secretRef: swr-creds`）
+- `clusters/poc/apps.yaml`、`clusters/poc/addons-kyverno.yaml`
+- `addons/kyverno/install.yaml`（Kyverno v1.20）
+- `artifact-push.yml`：push main 时 `flux push artifact` → SWR（CI 实测 success）
+- 集群侧：GitRepository 已删除，OCIRepository Ready：
+
+```
+ocirepository/talos-poc-manifests  ...  True  latest@sha256:e32be047...
+kustomization/talos-poc            True  Applied revision: latest@sha256:e32be047...
+kustomization/talos-poc-kyverno    True  Applied revision: latest@sha256:e32be047...
+kyverno 4/4 Running；disallow-privileged Ready
+特权 Pod 仍被拒：Policy disallow-privileged failed: privileged containers are not allowed (GitOps)
+```
+
+## 阶段 4：Terraform 纳管 + 备份/DR
+
+- `infra/terraform/huawei`：VPC / 默认安全组 / `kubespan-oci-talos4` 规则（import 块）
+- `infra/terraform/oci`：安全列表（import 块）
+- `tf-validate.yml`：fmt + `init -backend=false` + validate —— **两朵云均 success**
+- etcd 快照 → OBS：
+
+```
+snapshot info: hash 58265b12, revision 200158, total keys 640 (18M)
+upload http=200  key=talos-poc/backup/etcd-20261129T123415Z.db
+head   http=200
+sha256 3c3dbe2248ca9c94801b48316ad949d95bbacda194addb645d2d9660be2f4a7a
+```
+
+恢复流程见 `docs/backup-dr.md`（`talosctl bootstrap --recover-from`）。
+
+## 当前不达标项（诚实记录）
+
+- `talos-verify` / `talos-apply` / `talos-upgrade` 工作流需要 `TS_API_KEY` 才能从 runner 加入 tailnet 访问节点 API；仓库里已配 `TALOSCONFIG_B64`，`TS_API_KEY` 需由持有者补。
+- 云资源 Terraform 只 import 了 S/G/VPC 与安全列表；ECS/EIP/OCI 实例待补（见 `infra/terraform/README.md` TODO）。
+- Flannel MTU（1200）与 CP 节点 IP（tailnet）仍是手工/隐式状态，未纳入声明。

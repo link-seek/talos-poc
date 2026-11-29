@@ -130,3 +130,17 @@ kubectl -n flux-system annotate gitrepository talos-poc reconcile.fluxcd.io/requ
 - `apps/kyverno-policy.yaml`：Kyverno `ValidatingPolicy`（禁止特权 Pod）
 - `apps/demo.yaml`：`poc-demo` 命名空间、`demo-web` Deployment + Service
 - `apps/edge-oci.yaml`：固定调度到 OCI 节点的 `edge-oci` Deployment + Service
+## 仓库结构（声明式分层）
+
+```
+talos/            节点层：machine config 渲染 / 漂移校验 / L0-L1 patch
+clusters/poc/     Flux：OCIRepository(SWR) + 应用与插件 Kustomization
+apps/             业务清单
+addons/           集群插件（Kyverno 安装）
+infra/terraform/  云资源（import 现有）
+docs/             交付记录（codify / backup-dr / rollout）
+```
+
+CI：`talos-verify`（漂移）、`talos-apply`（dry-run/try）、`talos-upgrade`（快照+串行）、`artifact-push`（SWR 制品）、`tf-validate`。
+
+详见 `docs/gitops-rollout.md`。
