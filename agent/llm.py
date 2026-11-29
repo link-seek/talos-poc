@@ -10,6 +10,9 @@ import json
 import os
 import urllib.error
 import urllib.request
+import uuid
+
+SESSION_ID = os.environ.get("OPENCODE_SESSION_ID") or str(uuid.uuid4())
 
 
 class LLMError(Exception):
@@ -43,9 +46,14 @@ def chat(
     if not key:
         raise LLMError("缺少 LITELLM_API_KEY / OPENAI_API_KEY / OPENCODE_API_KEY")
 
-    default_model = "opencode-go/beam-free" if os.environ.get("OPENCODE_API_KEY") else "gpt-4o-mini"
+    default_model = "beam-free" if os.environ.get("OPENCODE_API_KEY") else "gpt-4o-mini"
+    model_name = model or os.environ.get("AGENT_MODEL") or default_model
+    # OpenCode CLI 用 opencode-go/<id>；Go API 要原生 <id>。
+    if os.environ.get("OPENCODE_API_KEY") and not os.environ.get("LITELLM_BASE_URL"):
+        if model_name.startswith("opencode-go/"):
+            model_name = model_name.split("/", 1)[1]
     payload = {
-        "model": model or os.environ.get("AGENT_MODEL") or default_model,
+        "model": model_name,
         "messages": messages,
         "temperature": 0,
     }
@@ -60,6 +68,7 @@ def chat(
             "Content-Type": "application/json",
             "Authorization": f"Bearer {key}",
             "x-api-key": key,
+            "x-opencode-session": SESSION_ID,
             "User-Agent": os.environ.get("LLM_USER_AGENT", "opencode-aiops/0.1"),
             "Accept": "application/json",
         },
