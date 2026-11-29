@@ -16,7 +16,7 @@ WORKER="${WORKER_ENDPOINT:-100.99.14.109}"
 
 AUTH=()
 if [ -n "${HUAWEI_SG_AK:-}" ] && [ -n "${HUAWEI_SG_SK:-}" ]; then
-  AUTH=(--cli-access-key "$HUAWEI_SG_AK" --cli-secret-key "$HUAWEI_SG_SK")
+  AUTH=(--cli-access-key="$HUAWEI_SG_AK" --cli-secret-key="$HUAWEI_SG_SK")
 fi
 
 NEW_IP="$(oci compute instance list-vnics --instance-id "$IID" --query 'data[0]."public-ip"' --raw-output)"
