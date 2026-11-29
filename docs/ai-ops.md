@@ -81,6 +81,12 @@ talosctl -n <cp> config new ./reader --roles os:reader --crt-ttl 720h
 base64 -w0 reader | gh secret set TALOS_READER_CONFIG_B64 -R link-seek/talos-poc
 ```
 
+或者直接用脚本一次做完 Talos + K8s 两个只读身份：
+
+```bash
+./scripts/bootstrap-aiops.sh
+```
+
 K8s 只读身份（**手工 apply，不进 Flux**，避免 AI 自我授权）：
 
 ```bash
