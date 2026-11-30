@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""只读采集 Talos 节点 CPU / 内存用量（os:reader 即可，不依赖 metrics-server）。
+"""只读采集 Talos 节点 CPU / 内存用量（os:reader 即可，不依赖 CES Agent）。
 
-原理：两次采样 `/proc/stat` 求差分，得到采样窗口内的真实 CPU 占用；
-再读 `/proc/loadavg`、`/proc/meminfo` 补充负载与内存。
+`os:reader` 不允许 `talosctl read /proc/stat`（RBAC 只给 list 文件，不给读内容），
+但允许读 COSI 资源，所以这里用两层都合法的数据源：
+
+* CPU：`talosctl get cpustats -o yaml`（`cpustats.perf.talos.dev`，逐核累计 jiffies）
+  采样两次求差分 → 采样窗口内真实占用，含每核。
+* 内存：`talosctl memory`（TOTAL/USED/AVAILABLE，单位 MB）。
 
 用法：
     python3 scripts/node_stats.py --node all
     python3 scripts/node_stats.py --node talos-nh6-3nd --interval 5
     python3 scripts/node_stats.py --json --node all
-
-输出为 Markdown，可直接进 GitHub Step Summary。
 """
 from __future__ import annotations
 
@@ -20,110 +22,89 @@ import sys
 import time
 
 NODES_FILE = "talos/nodes.yaml"
-GIB = 1024.0 * 1024.0
+BUSY_FIELDS = ("user", "nice", "system", "irq", "softIrq", "steal")
+IDLE_FIELDS = ("idle", "iowait")
 
 
-def talos_read(endpoint: str, path: str) -> str:
+def talosctl(endpoint: str, *args: str) -> str:
     cp = subprocess.run(
-        ["talosctl", "-e", endpoint, "-n", endpoint, "read", path],
+        ["talosctl", "-e", endpoint, "-n", endpoint, *args],
         capture_output=True,
         text=True,
     )
     if cp.returncode != 0:
-        raise RuntimeError(f"talosctl read {path} @{endpoint} failed: {cp.stderr.strip()[:300]}")
+        raise RuntimeError(f"talosctl {' '.join(args)} @{endpoint} failed: {cp.stderr.strip()[:300]}")
     return cp.stdout
 
 
-def parse_stat(text: str) -> dict[str, list[int]]:
-    """解析 /proc/stat 的 cpu* 行；guest 已计入 user/nice，忽略。"""
-    out: dict[str, list[int]] = {}
-    for line in text.splitlines():
-        parts = line.split()
-        if not parts or not parts[0].startswith("cpu"):
-            continue
-        try:
-            out[parts[0]] = [int(x) for x in parts[1:8]]
-        except ValueError:
-            continue
-    return out
+def read_cpustats(endpoint: str) -> list[dict[str, float]]:
+    import yaml  # noqa: PLC0415
+
+    doc = yaml.safe_load(talosctl(endpoint, "get", "cpustats", "-o", "yaml"))
+    if isinstance(doc, list):
+        doc = doc[0]
+    return doc["spec"]["cpu"]
 
 
-def busy_total(vals: list[int]) -> tuple[int, int]:
-    """返回 (total, busy)；iowait 计入 idle，softirq/steal 计入 busy。"""
-    vals = (vals + [0] * 8)[:8]
-    idle = vals[3] + vals[4]
-    total = sum(vals)
-    return total, total - idle
+def core_usage(before: dict[str, float], after: dict[str, float]) -> float | None:
+    busy = sum(float(after.get(k, 0)) - float(before.get(k, 0)) for k in BUSY_FIELDS)
+    idle = sum(float(after.get(k, 0)) - float(before.get(k, 0)) for k in IDLE_FIELDS)
+    total = busy + idle
+    if total <= 0:
+        return None
+    return round(max(busy, 0.0) * 100.0 / total, 1)
 
 
-def cpu_usage(s0: dict[str, list[int]], s1: dict[str, list[int]]) -> dict[str, float]:
-    usage: dict[str, float] = {}
-    for key, v1 in s1.items():
-        v0 = s0.get(key)
-        if not v0:
-            continue
-        t0, b0 = busy_total(v0)
-        t1, b1 = busy_total(v1)
-        dt = t1 - t0
-        if dt <= 0:
-            continue
-        usage[key] = round((b1 - b0) * 100.0 / dt, 1)
-    return usage
-
-
-def parse_loadavg(text: str) -> list[float]:
-    return [float(x) for x in text.split()[:3]]
-
-
-def parse_meminfo(text: str) -> dict[str, int]:
-    out: dict[str, int] = {}
-    for line in text.splitlines():
-        if ":" not in line:
-            continue
-        key, rest = line.split(":", 1)
-        parts = rest.split()
-        if parts and parts[0].isdigit():
-            out[key] = int(parts[0])  # kB
-    return out
+def read_memory(endpoint: str) -> dict[str, int]:
+    """解析 `talosctl memory` 表格（单位 MB）。"""
+    lines = [ln for ln in talosctl(endpoint, "memory").splitlines() if ln.strip()]
+    header = next(ln for ln in lines if ln.split()[0] == "NODE")
+    cols = header.split()
+    row = next(ln for ln in lines if ln.split() and ln.split()[0] == endpoint)
+    values = dict(zip(cols[1:], (int(float(x)) for x in row.split()[1:])))
+    return {
+        "total_mb": values.get("TOTAL", 0),
+        "used_mb": values.get("USED", 0),
+        "available_mb": values.get("AVAILABLE", 0),
+    }
 
 
 def collect(endpoint: str, interval: float) -> dict:
-    stat0 = parse_stat(talos_read(endpoint, "/proc/stat"))
-    load = parse_loadavg(talos_read(endpoint, "/proc/loadavg"))
-    mem = parse_meminfo(talos_read(endpoint, "/proc/meminfo"))
+    first = read_cpustats(endpoint)
+    mem = read_memory(endpoint)
     time.sleep(interval)
-    stat1 = parse_stat(talos_read(endpoint, "/proc/stat"))
+    second = read_cpustats(endpoint)
 
-    usage = cpu_usage(stat0, stat1)
-    cores = sorted(k for k in usage if k != "cpu")
-    mem_total = mem.get("MemTotal", 0) / 1024.0 / 1024.0
-    mem_avail = mem.get("MemAvailable", 0) / 1024.0 / 1024.0
-    mem_used = max(mem_total - mem_avail, 0.0)
+    per_core: dict[int, float] = {}
+    for idx, (a, b) in enumerate(zip(first, second)):
+        pct = core_usage(a, b)
+        if pct is not None:
+            per_core[idx] = pct
+    cores = max(len(first), len(second))
+    cpu_pct = round(sum(per_core.values()) / len(per_core), 1) if per_core else 0.0
+    total_mb = mem["total_mb"]
     return {
         "endpoint": endpoint,
-        "cores": len(cores),
-        "cpu_pct": usage.get("cpu", 0.0),
-        "per_core": {k: usage[k] for k in cores},
-        "load": load,
-        "load_per_core": round(load[0] / len(cores), 2) if cores else 0.0,
-        "mem_total_gib": round(mem_total, 2),
-        "mem_used_gib": round(mem_used, 2),
-        "mem_pct": round(mem_used * 100.0 / mem_total, 1) if mem_total else 0.0,
+        "cores": cores,
+        "cpu_pct": cpu_pct,
+        "per_core": per_core,
+        "busiest_core": max(per_core, key=per_core.get) if per_core else None,
+        "mem_total_gib": round(total_mb / 1024.0, 1),
+        "mem_used_gib": round(mem["used_mb"] / 1024.0, 1),
+        "mem_pct": round(mem["used_mb"] * 100.0 / total_mb, 1) if total_mb else 0.0,
         "interval": interval,
     }
 
 
 def render_markdown(name: str, d: dict) -> str:
-    load = " / ".join(f"{x:.2f}" for x in d["load"])
     lines = [
         f"### {name} ({d['endpoint']})",
         "",
-        f"- **CPU**: {d['cores']} vCPU · 采样 {d['interval']:.0f}s 内 **{d['cpu_pct']}%**"
-        f" · load {load}（首值 {d['load_per_core']}/核）",
+        f"- **CPU**: {d['cores']} vCPU · 采样 {d['interval']:.0f}s 平均 **{d['cpu_pct']}%**",
         f"- **内存**: {d['mem_used_gib']} / {d['mem_total_gib']} GiB（**{d['mem_pct']}%**）",
     ]
-    if d["per_core"] and d["cores"] <= 16:
-        cores = "  ".join(f"c{k[3:]}={v}%" for k, v in d["per_core"].items())
+    if d["per_core"]:
+        cores = "  ".join(f"c{i}={v}%" for i, v in sorted(d["per_core"].items()))
         lines.append(f"- **每核**: {cores}")
     return "\n".join(lines)
 
@@ -145,7 +126,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Talos 节点 CPU/内存只读巡检")
     ap.add_argument("--node", default="all", help="节点名或 all")
     ap.add_argument("--nodes-file", default=NODES_FILE)
-    ap.add_argument("--interval", type=float, default=3.0, help="采样窗口秒数")
+    ap.add_argument("--interval", type=float, default=5.0, help="采样窗口秒数（默认 5）")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
