@@ -1,0 +1,7 @@
+# ARM worker 角色：只加区域 label；用 arm64 taint 防止现有 amd64 负载被调度上来。
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  topology.kubernetes.io/region: ap-tokyo-1
+taints:
+  kubernetes.io/arch: arm64:NoSchedule
