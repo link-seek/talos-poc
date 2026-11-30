@@ -1,0 +1,72 @@
+name: talos-node-stats
+# 只读巡检：采样 Talos 节点 CPU / 内存 / load，不依赖 metrics-server，不改任何状态。
+# 用 os:reader 凭证 + 临时 tailnet 节点（ephemeral，跑完即焚）。
+on:
+  workflow_dispatch:
+    inputs:
+      node:
+        description: "节点名或 all"
+        required: true
+        default: all
+      interval:
+        description: "CPU 采样窗口（秒）"
+        required: false
+        default: "3"
+permissions:
+  contents: read
+concurrency:
+  group: talos-node-stats
+  cancel-in-progress: false
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOS_READER_CONFIG_B64: ${{ secrets.TALOS_READER_CONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+      NODE: ${{ inputs.node }}
+      INTERVAL: ${{ inputs.interval }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install pyyaml
+        run: pip install --quiet pyyaml
+      - name: install talosctl
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+      - name: join tailnet (ephemeral)
+        if: ${{ env.TS_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://tailscale.com/install.sh | sh
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" \
+            -H 'Content-Type: application/json' \
+            -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":3600}' \
+            https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c "import json,sys;print(json.load(sys.stdin).get('key',''))")"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-talosstats-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: write read-only credentials
+        run: |
+          set -euo pipefail
+          [ -n "${TALOS_READER_CONFIG_B64:-}" ] || { echo "missing secret TALOS_READER_CONFIG_B64"; exit 1; }
+          mkdir -p ~/.talos
+          printf '%s' "$TALOS_READER_CONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+      - name: collect CPU / memory
+        run: |
+          set -euo pipefail
+          python3 scripts/node_stats.py --node "$NODE" --interval "$INTERVAL" | tee /tmp/stats.md
+          {
+            echo "## Talos 节点资源用量（\`$NODE\`，采样 ${INTERVAL}s）"
+            echo
+            cat /tmp/stats.md
+            echo
+            echo "> 只读：仅 \`talosctl read /proc/{stat,loadavg,meminfo}\`，os:reader 身份。"
+          } >> "$GITHUB_STEP_SUMMARY"
