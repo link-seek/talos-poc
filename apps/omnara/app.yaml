@@ -86,7 +86,7 @@ spec:
             - {name: OMNARA_AUTH_SIGNUP_ENABLED, value: "1"}
             - {name: OMNARA_AUTH_PASSWORD_RESET_ENABLED, value: "0"}
             - {name: OMNARA_TRUSTED_PROXY_CIDRS, value: "10.244.0.0/16,10.96.0.0/12"}
-            - {name: OMNARA_PRIVATE_ENDPOINT_CIDRS, value: "192.168.1.41:6443"}
+            - {name: OMNARA_PRIVATE_ENDPOINT_CIDRS, value: "192.168.1.41:6443,192.168.1.41:16443"}
             - {name: OMNARA_KUBERNETES_POOLS_ENABLED, value: "1"}
             - {name: OMNARA_DOCKER_POOLS_ENABLED, value: "0"}
           volumeMounts:
@@ -157,7 +157,7 @@ spec:
             - {name: OMNARA_MEMORY_DIR, value: /var/lib/omnara/memory}
             - {name: OMNARA_DRAIN_TIMEOUT, value: 20s}
             - {name: OMNARA_TRUSTED_PROXY_CIDRS, value: "10.244.0.0/16,10.96.0.0/12"}
-            - {name: OMNARA_PRIVATE_ENDPOINT_CIDRS, value: "192.168.1.41:6443"}
+            - {name: OMNARA_PRIVATE_ENDPOINT_CIDRS, value: "192.168.1.41:6443,192.168.1.41:16443"}
             - {name: OMNARA_KUBERNETES_POOLS_ENABLED, value: "1"}
           volumeMounts:
             - {name: memory, mountPath: /var/lib/omnara/memory}
@@ -215,7 +215,7 @@ spec:
             - {name: OMNARA_BLOB_S3_USE_PATH_STYLE, value: "1"}
             - {name: OMNARA_MEMORY_DIR, value: /var/lib/omnara/memory}
             - {name: OMNARA_TRUSTED_PROXY_CIDRS, value: "10.244.0.0/16,10.96.0.0/12"}
-            - {name: OMNARA_PRIVATE_ENDPOINT_CIDRS, value: "192.168.1.41:6443"}
+            - {name: OMNARA_PRIVATE_ENDPOINT_CIDRS, value: "192.168.1.41:6443,192.168.1.41:16443"}
           volumeMounts:
             - {name: memory, mountPath: /var/lib/omnara/memory}
           resources:
