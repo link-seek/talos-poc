@@ -110,6 +110,17 @@ kubectl -n ai-ops create token ai-triage --duration=2160h > /tmp/token
 gh workflow run ai-triage.yml -f issue=<N> -f dry_run=true
 ```
 
+### 5.1.1 资源巡检（只读）
+
+不依赖 metrics-server：临时 tailnet 节点 + `os:reader` 采样 `/proc/stat` 求差分。
+
+```bash
+gh workflow run talos-node-stats.yml -f node=all -f interval=3
+```
+
+输出在 run summary：每节点 CPU 占用（采样窗口内）、每核占用、load、内存；
+只读，无需 `nodes-prod` 审批。
+
 ### 5.2 提案
 
 打 `ai-propose` → 生成 `ai/propose-<issue>-<ts>` 分支 + PR。
