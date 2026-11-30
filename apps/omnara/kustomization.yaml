@@ -13,3 +13,4 @@ resources:
   - data.yaml
   - jobs.yaml
   - app.yaml
+  - ingress.yaml
