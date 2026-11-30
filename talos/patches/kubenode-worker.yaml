@@ -1,0 +1,12 @@
+# 节点角色：OCI worker 只做「集群出口 / 边缘」，计算放华为。
+#
+# Talos v1.14 用 KubeNodeConfig 文档下发 labels/taints（NodeRestriction 下唯一合法方式）。
+# 效果：新 Pod 默认不会落到 1 GiB 的 OCI 节点；只有显式带 toleration 的边缘/出口负载才可调度。
+#
+# 应用：gh workflow run talos-node-role.yml -f node=talos-nh6-3nd
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  topology.kubernetes.io/region: ap-tokyo-1
+taints:
+  dedicated: egress:NoSchedule

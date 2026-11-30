@@ -106,6 +106,20 @@ talosctl -n <node> get kubespanconfigs -o yaml   # 核对 endpointFilters
 - **Flux 拉 GitHub**：Go 1.24 的 ML-KEM ClientHello 在 GFW 下 100% `TLS handshake timeout`；给 source-controller 设 `GODEBUG=tlsmlkem=0,http2client=0` 后稳定。
 - **MTU**：双层封装（KubeSpan+TS）时 Pod MTU 需压到 1150；`kube-flannel-cfg` 的 MTU 是手工改的，Talos 重建配置后可能回滚到 1420。
 
+## 节点角色（2026-11-30）
+
+分工和 k3s 一致：**华为 = 计算，OCI = 出口/边缘**。
+
+| 节点 | 角色 | 约束 |
+|---|---|---|
+| `host-192-168-1-76`（华为 CP） | 计算 | 无 taint；`topology.kubernetes.io/region=cn-north-9` |
+| `talos-nh6-3nd`（OCI worker） | 出口/边缘 | `dedicated=egress:NoSchedule`；`topology.kubernetes.io/region=ap-tokyo-1` |
+
+- 声明在 `talos/patches/kubenode-{controlplane,worker}.yaml`（`KubeNodeConfig`，Talos v1.14 在 NodeRestriction 下唯一合法方式）。
+- 下发：`gh workflow run talos-node-role.yml -f node=talos-nh6-3nd`（走 `nodes-prod` 审批）。
+- 只有带 `dedicated=egress:NoSchedule` toleration 的负载（当前是 `poc-demo/edge-oci`）才会落到 OCI。
+- OCI 只有 1 GiB（allocatable 448 MiB），**不要往上面放计算**；系统组件 + 边缘探针约 625 MiB。
+
 ## 运维手册
 
 ```bash
