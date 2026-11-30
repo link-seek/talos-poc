@@ -80,7 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           talosctl -e "$EP" -n "$EP" kubeconfig /tmp/admin.kubeconfig
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if kubectl get node "$NODE" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' | grep -q True; then break; fi
             sleep 5
           done
