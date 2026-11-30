@@ -55,22 +55,38 @@ rustfs-init   Complete   1/1           39s        8m59s
 - `/healthz` → 200，`/install/omnarad.sh` → 200（机器安装脚本可取）
 - 注册 / 邮箱验证 / 登录 / PAT / 建 org / 建 secret / 建池 / check-connection 全链路已打通
 
-## 网络前提（当前阻塞点）
+## 网络前提（已解决）
 
-Talos CP 与 k3s 节点同在 `192.168.1.0/24`，但 k3s 节点安全组 `sg-IES跳转机`
-（`72bbf358-f056-4e98-830d-1b760a26cfe3`）只放通「组内互访」，没有放通 `192.168.1.76` → `6443`：
+Talos CP 与 k3s 节点同在 `192.168.1.0/24`，但分属两个安全组：
+
+| 节点 | 安全组 |
+|---|---|
+| Talos CP `192.168.1.76` | `default`（`bdc71f16-858c-4c30-aadc-2cc4a200c1c8`） |
+| k3s server `192.168.1.41` | `sg-IES跳转机`（`72bbf358-f056-4e98-830d-1b760a26cfe3`） |
+
+k3s 的 SG 只放通「组内互访 + 白名单 IP」，Talos CP 不在组内，所以 Pod 探测 `192.168.1.41:6443`
+先是 CLOSED。该 SG 规则数已达 50 条上限（`VPC.9929`），不能新增规则；改用**把 k3s 的 SG 追加到
+Talos CP 的端口**上（复用「组内互访」规则，不新增任何规则、不改现有 48 条入方向）：
 
 ```
-# 从 Talos 的 Pod 探测
-192.168.1.41:6443 CLOSED
-121.37.127.182:6443 CLOSED
+$ hcloud ECS NovaListServerSecurityGroups --server_id=58fc2143-...
+SG: default
+SG: sg-IES跳转机
 ```
 
-最小修复：给该安全组加一条入方向 `TCP 6443 from 192.168.1.76/32`（只影响 k3s API，不改业务）。
-这是云网络变更，执行前需单独确认。
+验证：
 
-反向（k3s 机器 Pod → Talos api:30080）已具备：Talos CP 安全组
-（`bdc71f16-858c-4c30-aadc-2cc4a200c1c8`）有 `192.168.0.0/16` 全协议入方向。
+```
+# Talos 宿主机（hostNetwork 的 flannel Pod 里）
+192.168.1.41:6443 OPEN   192.168.1.41:22 OPEN
+
+# Talos 业务 Pod
+192.168.1.41:6443 OPEN
+121.37.127.182:6443 CLOSED   # 公网 EIP 未放通，走私网即可
+```
+
+反向（k3s 机器 Pod → Talos api:30080）本来就通：Talos CP 的 `default` SG 有 `192.168.0.0/16`
+全协议入方向。
 
 ## 验证矩阵
 
@@ -101,6 +117,16 @@ K3S_SHORT_TOKEN_FILE=k3s-short-token TALOS_CA_FILE=talos-ca.pem \
 MACHINE_IMAGE=swr.cn-north-9.myhuaweicloud.com/link-seek/buildpack-deps@sha256:... \
 python3 scripts/omnara_cross_cluster_validate.py
 ```
+
+## 已取得结果（2026-11-30，SG 打通后）
+
+| # | 用例 | 实际 |
+|---|---|---|
+| 2 | CA 错误 | `422 unprocessable` · `tls: failed to verify certificate: x509: certificate signed by unknown authority` |
+| 3 | token 乱码 | `422 unprocessable` · `kubernetes credentials were rejected (HTTP 401): the ServiceAccount bearer token is expired or invalid` |
+| 5 | API 不可达（死端口 16443） | `424 upstream_unavailable` · `dial tcp 192.168.1.41:16443: connect: connection refused`（不是裸超时） |
+
+> 用例 1/4/6–12 需要 k3s SA token（`infra` PR #988 的现签口），拿到后由上面的脚本一次跑完。
 
 ## 遗留问题
 
