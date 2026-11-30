@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Omnara POC 部署（空目录数据库）：验证「Omnara 软件在 Talos、机器 Pod 在 k3s」的跨集群形态。
+# 与生产 docker-images/k8s/omnara 的差异（POC 刻意为之）：
+#   - postgres/redis/rustfs 用 emptyDir（Talos 无 StorageClass）；Pod 重建即丢数据
+#   - 无 Traefik/IngressRoute；api 用 NodePort 30080 暴露给 k3s 机器 Pod 回调
+#   - OMNARA_ALLOW_INSECURE_DEV_DEFAULTS=1 + OMNARA_EMAIL_DRIVER=console：
+#     POC 无公网 TLS、无 SMTP，验证码链路从 api 日志读取（生产必须关掉）
+# 密钥（omnara-env / swr-pull）不进仓，由 .github/workflows/deploy-omnara.yml 现建。
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - data.yaml
+  - jobs.yaml
+  - app.yaml

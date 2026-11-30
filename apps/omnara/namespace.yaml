@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: omnara
+  labels:
+    app.kubernetes.io/managed-by: flux
+    app.kubernetes.io/name: omnara
+    # api/worker/maintenance 镜像以非 root、无特权运行；baseline 足够，restricted 会因
+    # 部分上游镜像未声明 runAsNonRoot 而拒绝。
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce-version: latest
