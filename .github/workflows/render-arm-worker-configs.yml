@@ -62,7 +62,8 @@ jobs:
           python3 - <<'PY'
           import copy, json, os, subprocess, yaml, pathlib
           nodes = json.loads(os.environ["NODES_JSON"])
-          outer = yaml.safe_load(open("/tmp/template.yaml"))
+          outer_docs = [d for d in yaml.safe_load_all(open("/tmp/template.yaml")) if isinstance(d, dict) and "spec" in d]
+          outer = outer_docs[0]
           docs = [d for d in yaml.safe_load_all(outer["spec"]) if isinstance(d, dict) and d]
           # 去掉现有 worker 的 KubeNodeConfig（egress taint/labels 不继承）
           docs = [d for d in docs if d.get("kind") != "KubeNodeConfig"]
