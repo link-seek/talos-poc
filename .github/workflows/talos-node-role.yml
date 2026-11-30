@@ -82,6 +82,9 @@ jobs:
           # kubeconfig 只能从控制面生成（talosctl: kubeconfig is only available on control plane nodes）
           CP_EP="$(python3 -c "import yaml;print([n['talos_endpoint'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")"
           talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/admin.kubeconfig
+          # 生成的 kubeconfig 指向私网 IP，runner 不可达；改写成 CP 的 tailnet 地址
+          sed -i "s|https://192\.168\.1\.76:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
+          grep -E 'server:' /tmp/admin.kubeconfig
           ready=false
           for _ in $(seq 1 30); do
             if kubectl get node "$NODE" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' | grep -q True; then ready=true; break; fi
