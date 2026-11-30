@@ -1,4 +1,4 @@
-# HTTPS 入口（POC 自签 CA）：给机器 Pod 的 omnarad 一个 https 的 API URL。
+# HTTPS 入口（POC 自签 CA）：给机器 Pod 的 omnarad 一个 https 的 API URL，同时暴露 web UI。
 # omnarad 拒绝非 https 的远程 API URL；Talos POC 没有公网证书，所以：
 #   - 域名 omnara.192.168.1.76.nip.io 解析到 CP 私网 IP（nip.io）
 #   - ingress-nginx 用自签 CA 签的证书终止 TLS（secret omnara-poc-tls，不进仓）
@@ -20,10 +20,45 @@ spec:
     - host: omnara.192.168.1.76.nip.io
       http:
         paths:
-          - path: /
+          - path: /api
             pathType: Prefix
             backend:
               service:
                 name: api
+                port:
+                  number: 8080
+          - path: /mcp
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 8080
+          - path: /install
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 8080
+          - path: /.well-known
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 8080
+          - path: /healthz
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
                 port:
                   number: 8080
