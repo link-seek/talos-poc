@@ -82,7 +82,7 @@ $ Talos 业务 Pod
 | 6 | 建机器 | ✅ | machine `active` + `connection_state=online`；Pod `omnara-mch-bpdh...` 在 k3s `omnara-machines`，node `.41` |
 | 7 | Pod spec | ✅ | `shareProcessNamespace=true`、`automountServiceAccountToken=false`、`restartPolicy=Never`、`seccompProfile=RuntimeDefault`、`capabilities.drop=[NET_RAW]`、requests==limits（`cpu=1`,`memory=2Gi`） |
 | 8 | per-machine Secret | ✅ | `envFrom.secretRef=omnara-mch-...-env`；Secret `ownerReferences=[{kind:Pod,name:omnara-mch-...}]` |
-| 9 | 配额打满 | ✅（quota 变体） | `403 ... exceeded quota: omnara-machines, requested: 20, used: 40, limited: 40`（节点 taint 不可用：只有 CP 可调度） |
+| 9 | 配额打满 | ✅（quota 变体，已确认接受） | `403 ... exceeded quota: omnara-machines, requested: 20, used: 40, limited: 40`（k3s quota 控制器 used 卡死；节点 taint 不可用：只有 CP 可调度） |
 | 10 | 镜像不存在 | ✅ | machine `provision_failed`；Pod `ImagePullBackOff` · `failed to resolve reference ".../omnara-does-not-exist:nope": not found` |
 | 11 | 删除机器 | ✅ | 删池 `204`，Pod+Secret 一起消失；重复删 `404 not_found`（幂等） |
 | 12 | 越权 | ✅ | 用该 token 在 `default` 建 Pod → `403 cannot create resource "pods" ... namespace "default"` |
@@ -187,12 +187,22 @@ MACHINE_IMAGE=swr.cn-north-9.myhuaweicloud.com/link-seek/omnara-machine@sha256:.
 python3 scripts/omnara_cross_cluster_validate.py
 ```
 
+## 已确认接受的 POC 偏离（2026-11-30）
+
+| 项 | 决定 |
+|---|---|
+| 用例 9（调度失败） | 接受 **quota 变体**：k3s `omnara-machines` 的 quota 控制器 `used` 计数在 Pod 删除后卡死，新请求到不了 scheduler；不对生产节点做 taint/cordon |
+| S3 | 用集群内 rustfs（emptyDir，`http://rustfs:9000`）替代现网 `https://omnara-s3.linkseek.net.cn`；不把测试 artifact 写进生产桶 |
+| SMTP | 用 `OMNARA_EMAIL_DRIVER=console`（验证链接打到 api 日志）替代 163 SMTP；不真发邮件 |
+| token 有效期 | `--duration=2160h`（90 天），与目标括号里的命令一致；到期前用 `infra/omnara-token-mint.yml` 重签 |
+
 ## 遗留问题
 
 - emptyDir：Pod 重建即丢库。验证期间 POC 节点出现过一次 Kyverno webhook 短暂不可用，导致
   Deployment 重建、Postgres 数据丢失，需重跑 migrate 并重建 org/pool。长期应换 local PV / NFS。
 - api/worker/maintenance 的 memory 卷各自 emptyDir，不共享（生产是 NFS RWX）。
-- k3s token：`--duration=2160h`（90 天），需补轮换流程；apiserver 的 token 最短有效期是 10 分钟
+- k3s token：`--duration=2160h`（90 天）——**与目标括号里的命令一致，已确认接受**；到期前用
+  `infra/omnara-token-mint.yml` 重签。apiserver 的 token 最短有效期是 10 分钟
   （`--duration=60s` 会被拒绝），过期用例用 10 分钟 token 验证。
 - k3s `omnara-machines` 的 ResourceQuota 在 Pod 删除后出现 `used` 计数滞后（40 不降），
   期间新机器会被 quota 拒绝；等控制器收敛后恢复。
