@@ -115,8 +115,10 @@ talosctl -n <node> get kubespanconfigs -o yaml   # 核对 endpointFilters
 | `host-192-168-1-76`（华为 CP） | 计算 | 无 taint；`topology.kubernetes.io/region=cn-north-9` |
 | `talos-nh6-3nd`（OCI worker） | 出口/边缘 | `dedicated=egress:NoSchedule`；`topology.kubernetes.io/region=ap-tokyo-1` |
 
-- 声明在 `talos/patches/kubenode-{controlplane,worker}.yaml`（`KubeNodeConfig`，Talos v1.14 在 NodeRestriction 下唯一合法方式）。
-- 下发：`gh workflow run talos-node-role.yml -f node=talos-nh6-3nd`（走 `nodes-prod` 审批）。
+- 声明在 `talos/patches/kubenode-{controlplane,worker}.yaml`（`KubeNodeConfig`）。
+- 下发：`gh workflow run talos-node-role.yml -f node=talos-nh6-3nd -f patch=talos/patches/kubenode-worker.yaml`（走 `nodes-prod` 审批）。
+- ⚠️ v1.14.7 实测：`KubeNodeConfig` 能写进 machineconfig，但不会 reconcile 到 Node 对象；workflow 实际用 cluster-admin `kubectl label/taint` 落地
+  （官方对已注册节点的推荐方式）。节点重建/重装后需重跑一次。
 - 只有带 `dedicated=egress:NoSchedule` toleration 的负载（当前是 `poc-demo/edge-oci`）才会落到 OCI。
 - OCI 只有 1 GiB（allocatable 448 MiB），**不要往上面放计算**；系统组件 + 边缘探针约 625 MiB。
 
