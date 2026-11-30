@@ -100,4 +100,5 @@ jobs:
           for verb in create get list delete; do
             kubectl auth can-i "$verb" pods -n omnara-machines --as "$SA" >/dev/null && echo "pods/$verb: yes" || echo "pods/$verb: NO"
           done
-          kubectl auth can-i create pods -n default --as "$SA" | grep -qx no && echo "namespace 越权: blocked (good)"
+          OUT="$(kubectl auth can-i create pods -n default --as "$SA" 2>/dev/null || true)"
+          if [ "$OUT" = "no" ]; then echo "namespace 越权: blocked (good)"; else echo "namespace 越权: UNEXPECTED ($OUT)"; exit 1; fi
