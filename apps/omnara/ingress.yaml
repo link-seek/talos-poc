@@ -1,0 +1,29 @@
+# HTTPS 入口（POC 自签 CA）：给机器 Pod 的 omnarad 一个 https 的 API URL。
+# omnarad 拒绝非 https 的远程 API URL；Talos POC 没有公网证书，所以：
+#   - 域名 omnara.192.168.1.76.nip.io 解析到 CP 私网 IP（nip.io）
+#   - ingress-nginx 用自签 CA 签的证书终止 TLS（secret omnara-poc-tls，不进仓）
+#   - 机器镜像内置该 CA（见 docs：omnara-machine 镜像），所以 curl/Go 都信任
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: omnara-api
+  namespace: omnara
+  labels:
+    app.kubernetes.io/name: omnara
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - omnara.192.168.1.76.nip.io
+      secretName: omnara-poc-tls
+  rules:
+    - host: omnara.192.168.1.76.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 8080

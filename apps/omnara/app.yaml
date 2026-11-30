@@ -64,7 +64,7 @@ spec:
             - name: OMNARA_DATABASE_URL
               value: "postgres://omnara:$(POSTGRES_PASSWORD)@postgres:5432/omnara?sslmode=disable"
             - {name: OMNARA_REDIS_URL, value: "redis://redis:6379/0"}
-            - {name: OMNARA_PUBLIC_URL, value: "http://192.168.1.76:30080"}
+            - {name: OMNARA_PUBLIC_URL, value: "https://omnara.192.168.1.76.nip.io:31724"}
             - {name: OMNARA_LOG_LEVEL, value: info}
             - {name: OMNARA_ALLOW_INSECURE_DEV_DEFAULTS, value: "1"}
             - name: OMNARA_SECRET_ENCRYPTION_KEYS
@@ -138,7 +138,7 @@ spec:
             - name: OMNARA_DATABASE_URL
               value: "postgres://omnara:$(POSTGRES_PASSWORD)@postgres:5432/omnara?sslmode=disable"
             - {name: OMNARA_REDIS_URL, value: "redis://redis:6379/0"}
-            - {name: OMNARA_PUBLIC_URL, value: "http://192.168.1.76:30080"}
+            - {name: OMNARA_PUBLIC_URL, value: "https://omnara.192.168.1.76.nip.io:31724"}
             - {name: OMNARA_LOG_LEVEL, value: info}
             - {name: OMNARA_ALLOW_INSECURE_DEV_DEFAULTS, value: "1"}
             - name: OMNARA_SECRET_ENCRYPTION_KEYS
@@ -197,7 +197,7 @@ spec:
             - name: OMNARA_DATABASE_URL
               value: "postgres://omnara:$(POSTGRES_PASSWORD)@postgres:5432/omnara?sslmode=disable"
             - {name: OMNARA_REDIS_URL, value: "redis://redis:6379/0"}
-            - {name: OMNARA_PUBLIC_URL, value: "http://192.168.1.76:30080"}
+            - {name: OMNARA_PUBLIC_URL, value: "https://omnara.192.168.1.76.nip.io:31724"}
             - {name: OMNARA_LOG_LEVEL, value: info}
             - {name: OMNARA_ALLOW_INSECURE_DEV_DEFAULTS, value: "1"}
             - name: OMNARA_SECRET_ENCRYPTION_KEYS
