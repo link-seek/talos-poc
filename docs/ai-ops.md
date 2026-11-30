@@ -114,12 +114,13 @@ gh workflow run ai-triage.yml -f issue=<N> -f dry_run=true
 
 不依赖 metrics-server / CES Agent：临时 tailnet 节点 + `os:reader`，
 两次读 `cpustats.perf.talos.dev` 求差分（逐核），内存取 `talosctl memory`。
+该资源每 30s 刷新一次，所以采样窗口必须 ≥30s，否则差分为 0。
 
 > `os:reader` 不能 `talosctl read /proc/stat`（RBAC 只许 list 文件、不许读内容），
 > 所以走 COSI 的 `cpustats` 资源；这条路径对 reader 合法。
 
 ```bash
-gh workflow run talos-node-stats.yml -f node=all -f interval=5
+gh workflow run talos-node-stats.yml -f node=all -f interval=30
 ```
 
 输出在 run summary：每节点 CPU 占用（采样窗口内）、每核占用、load、内存；
