@@ -1,11 +1,10 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 # Omnara kubernetes provider 的机器池（跨集群测试：Omnara 在 k3s，机器 Pod 落在 Talos POC）。
-# 只有命名空间级 Role，没有 ClusterRole；token 由 k8s 自动填充，不进仓。
+# 只有命名空间级 Role，没有 ClusterRole；token 用 `kubectl create token --duration=8760h` 现签，不进仓。
 resources:
   - namespace.yaml
   - serviceaccount.yaml
   - rbac.yaml
   - quota.yaml
   - networkpolicy.yaml
-  - token-secret.yaml

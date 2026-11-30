@@ -69,18 +69,11 @@ jobs:
             kubectl apply -k apps/omnara-machines
           fi
           kubectl -n omnara-machines get sa,role,rolebinding,resourcequota,limitrange
-      - name: wait for token
-        run: |
-          set -euo pipefail
-          for _ in $(seq 1 30); do
-            if kubectl -n omnara-machines get secret omnara-machines-token -o jsonpath='{.data.token}' | grep -q .; then break; fi
-            sleep 2
-          done
-          kubectl -n omnara-machines get secret omnara-machines-token -o jsonpath='{.data.token}' | base64 -d | grep -q . || { echo "FAIL: token 未生成"; exit 1; }
       - name: emit credentials (token encrypted)
         run: |
           set -euo pipefail
-          TOKEN="$(kubectl -n omnara-machines get secret omnara-machines-token -o jsonpath='{.data.token}' | base64 -d)"
+          # 1 年有效期的 bound token（legacy SA token secret 在本集群没被填充，改用 TokenRequest）
+          TOKEN="$(kubectl -n omnara-machines create token omnara-machines --duration=8760h)"
           CA="$(kubectl -n omnara-machines get configmap kube-root-ca.crt -o jsonpath='{.data.ca\.crt}')"
           printf '%s' "$CERT_B64" | base64 -d > /tmp/recipient.pem
           printf '%s' "$TOKEN" > /tmp/token.txt
