@@ -9,9 +9,9 @@ on:
         required: true
         default: all
       interval:
-        description: "CPU 采样窗口（秒）"
+        description: "CPU 采样窗口（秒，≥30：cpustats 每 30s 刷新）"
         required: false
-        default: "5"
+        default: "30"
 permissions:
   contents: read
 concurrency:

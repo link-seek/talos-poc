@@ -10,7 +10,7 @@
 
 用法：
     python3 scripts/node_stats.py --node all
-    python3 scripts/node_stats.py --node talos-nh6-3nd --interval 5
+    python3 scripts/node_stats.py --node talos-nh6-3nd --interval 30
     python3 scripts/node_stats.py --json --node all
 """
 from __future__ import annotations
@@ -126,7 +126,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Talos 节点 CPU/内存只读巡检")
     ap.add_argument("--node", default="all", help="节点名或 all")
     ap.add_argument("--nodes-file", default=NODES_FILE)
-    ap.add_argument("--interval", type=float, default=5.0, help="采样窗口秒数（默认 5）")
+    ap.add_argument("--interval", type=float, default=30.0, help="采样窗口秒数（默认 30；cpustats 每 30s 刷新，过短会得到 0）")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
