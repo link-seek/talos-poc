@@ -78,7 +78,7 @@ $ Talos 业务 Pod
 | 2 | CA 错误 | ✅ | `422` · `tls: failed to verify certificate: x509: certificate signed by unknown authority` |
 | 3 | token 乱码 | ✅ | `422` · `kubernetes credentials were rejected (HTTP 401): the ServiceAccount bearer token is expired or invalid` |
 | 4 | 短 token 过期 | ✅ | 立即 `204`；过期后 `422` · `... token is expired or invalid` |
-| 5 | API 不可达 | ✅ | `424 upstream_unavailable` · `dial tcp 192.168.1.41:16443: connect: connection refused` |
+| 5 | API 不可达 | ✅ | `424 upstream_unavailable`；把同一 pool 的 `api_base_url` 切到死端口 16443 并等 150s，机器仍 `active`+`online`、`deleted_at=null`；恢复后仍 `active`+`online` |
 | 6 | 建机器 | ✅ | machine `active` + `connection_state=online`；Pod `omnara-mch-bpdh...` 在 k3s `omnara-machines`，node `.41` |
 | 7 | Pod spec | ✅ | `shareProcessNamespace=true`、`automountServiceAccountToken=false`、`restartPolicy=Never`、`seccompProfile=RuntimeDefault`、`capabilities.drop=[NET_RAW]`、requests==limits（`cpu=1`,`memory=2Gi`） |
 | 8 | per-machine Secret | ✅ | `envFrom.secretRef=omnara-mch-...-env`；Secret `ownerReferences=[{kind:Pod,name:omnara-mch-...}]` |
@@ -88,6 +88,16 @@ $ Talos 业务 Pod
 | 12 | 越权 | ✅ | 用该 token 在 `default` 建 Pod → `403 cannot create resource "pods" ... namespace "default"` |
 
 ### 各用例原始输出（节选）
+
+**5（断连期间不判 gone）**
+
+```
+BEFORE  mch_agrcxl2uknycbdi3rhojhbrxma active online
+pool update 200 {'api_base_url': 'https://192.168.1.41:16443', ...}
+AFTER 150s mch_agrcxl2uknycbdi3rhojhbrxma active online deleted_at= None last_observed=2026-11-30T09:07:55Z
+restore 200
+AFTER RESTORE mch_agrcxl2uknycbdi3rhojhbrxma active online None
+```
 
 **2 / 3 / 5**
 
