@@ -63,6 +63,11 @@ jobs:
         run: |
           set -euo pipefail
           kubectl apply -k apps/omnara-machines
+          # token 控制器只在 SA 存在时填充；若 secret 先建后补 SA，需要重建一次
+          if ! kubectl -n omnara-machines get secret omnara-machines-token -o jsonpath='{.data.token}' | grep -q .; then
+            kubectl -n omnara-machines delete secret omnara-machines-token --ignore-not-found
+            kubectl apply -k apps/omnara-machines
+          fi
           kubectl -n omnara-machines get sa,role,rolebinding,resourcequota,limitrange
       - name: wait for token
         run: |
