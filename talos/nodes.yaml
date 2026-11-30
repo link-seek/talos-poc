@@ -16,19 +16,19 @@ nodes:
   install_disk: /dev/sda
   tailscale_hostname: talos-poc-worker
   node_cidr: 10.0.0.0/24
-- name: talos-arm-1
+- name: talos-edk-lpt
   role: worker
   address: 10.0.0.166
   public_ip: 168.110.17.207
   talos_endpoint: 168.110.17.207
   install_disk: /dev/sda
-  tailscale_hostname: talos-arm-1
+  tailscale_hostname: talos-edk-lpt
   node_cidr: 10.0.0.0/24
-- name: talos-arm-2
+- name: talos-dxp-hrb
   role: worker
   address: 10.0.0.68
   public_ip: 168.110.31.221
   talos_endpoint: 168.110.31.221
   install_disk: /dev/sda
-  tailscale_hostname: talos-arm-2
+  tailscale_hostname: talos-dxp-hrb
   node_cidr: 10.0.0.0/24
