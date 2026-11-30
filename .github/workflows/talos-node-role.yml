@@ -1,0 +1,94 @@
+name: talos-node-role
+# 用 KubeNodeConfig 给节点下发 labels/taints（Talos v1.14 在 NodeRestriction 下的唯一合法方式）。
+# 只接受仓库 talos/patches/ 下的补丁文件；走 nodes-prod 审批，防止随手改节点角色。
+on:
+  workflow_dispatch:
+    inputs:
+      node:
+        description: "节点名（talos/nodes.yaml 里的 name）"
+        required: true
+        default: talos-nh6-3nd
+      patch:
+        description: "补丁文件（必须是 talos/patches/ 下的 KubeNodeConfig）"
+        required: true
+        default: talos/patches/kubenode-worker.yaml
+permissions:
+  contents: read
+concurrency:
+  group: talos-node-role
+  cancel-in-progress: false
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: nodes-prod
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+      NODE: ${{ inputs.node }}
+      PATCH: ${{ inputs.patch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.33.0
+      - name: install talosctl
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          curl -fsSL https://tailscale.com/install.sh | sh
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" \
+            -H 'Content-Type: application/json' \
+            -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":3600}' \
+            https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c "import json,sys;print(json.load(sys.stdin).get('key',''))")"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-noderole-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: restore admin talosconfig
+        run: |
+          set -euo pipefail
+          [ -n "${TALOSCONFIG_B64:-}" ] || { echo "missing secret TALOSCONFIG_B64"; exit 1; }
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+      - name: validate patch
+        run: |
+          set -euo pipefail
+          case "$PATCH" in
+            talos/patches/*.yaml) ;;
+            *) echo "拒绝：补丁必须位于 talos/patches/"; exit 1 ;;
+          esac
+          grep -q '^kind: KubeNodeConfig' "$PATCH" || { echo "拒绝：只接受 KubeNodeConfig"; exit 1; }
+          python3 -c "import yaml,sys;d=yaml.safe_load(open(sys.argv[1]));print('labels=',d.get('labels'));print('taints=',d.get('taints'))" "$PATCH"
+      - name: resolve endpoint
+        run: |
+          EP="$(python3 -c "import yaml;print([n['talos_endpoint'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['name']=='$NODE'][0])")"
+          echo "EP=$EP" >> "$GITHUB_ENV"
+      - name: apply patch (no reboot)
+        run: |
+          set -euo pipefail
+          talosctl -e "$EP" -n "$EP" patch machineconfig --patch-file "$PATCH" --mode=no-reboot
+      - name: verify
+        env:
+          KUBECONFIG: /tmp/admin.kubeconfig
+        run: |
+          set -euo pipefail
+          talosctl -e "$EP" -n "$EP" kubeconfig /tmp/admin.kubeconfig
+          for i in $(seq 1 30); do
+            if kubectl get node "$NODE" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' | grep -q True; then break; fi
+            sleep 5
+          done
+          echo "== node =="
+          kubectl get node "$NODE" -o wide
+          echo "== taints =="
+          kubectl get node "$NODE" -o jsonpath='{.spec.taints}{"\n"}'
+          echo "== labels =="
+          kubectl get node "$NODE" -o jsonpath='{.metadata.labels}{"\n"}'
+          echo "== pods on node =="
+          kubectl get pods -A -o wide --field-selector "spec.nodeName=$NODE"

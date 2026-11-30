@@ -1,0 +1,5 @@
+# 节点角色：华为 CP 是计算节点，标注区域，便于 affinity 选择。
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  topology.kubernetes.io/region: cn-north-9
