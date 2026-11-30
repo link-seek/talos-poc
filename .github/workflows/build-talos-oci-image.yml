@@ -76,6 +76,7 @@ jobs:
           [ -n "$IMG" ] || { echo "FAIL: no image id"; cat /tmp/image-import.json; exit 1; }
           echo "IMAGE_OCID=$IMG" | tee -a "$GITHUB_ENV"
           for i in $(seq 1 120); do
+            echo "attempt $i"
             ST="$(oci compute image get --image-id "$IMG" --query 'data."lifecycle-state"' --raw-output 2>/dev/null || echo UNKNOWN)"
             echo "image state: $ST"
             [ "$ST" = "AVAILABLE" ] && break
