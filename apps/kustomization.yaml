@@ -6,3 +6,4 @@ resources:
   - edge-oci.yaml
   - ingress-demo.yaml
   - omnara-machines
+  - omnara

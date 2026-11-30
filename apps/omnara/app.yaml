@@ -1,0 +1,272 @@
+# api / worker / maintenance / web。
+# - 公共 env：DB（密码插值）/redis/S3（集群内 rustfs）/PUBLIC_URL/加密/签名；POC 开 insecure dev
+#   （http、console 邮件），生产用生产 overlay 的值。
+# - OMNARA_PRIVATE_ENDPOINT_CIDRS 含 k3s API（192.168.1.41:6443），否则 provider 的 SSRF allowlist 拒绝出站。
+# - api 额外开 OMNARA_KUBERNETES_POOLS_ENABLED=1；worker 负责真正下发机器 Pod（catalog 始终含 kubernetes）。
+# - memory 卷用 emptyDir：api/worker/maintenance 各挂各的（POC 不共享记忆；生产是 NFS RWX）。
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: omnara
+  labels:
+    app.kubernetes.io/name: omnara
+spec:
+  selector:
+    app: omnara-api
+  ports:
+    - {name: http, port: 8080, targetPort: 8080}
+---
+# 供 k3s 机器 Pod 回调（私网直连；生产走公网网关/TLS）。
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-nodeport
+  namespace: omnara
+  labels:
+    app.kubernetes.io/name: omnara
+spec:
+  type: NodePort
+  selector:
+    app: omnara-api
+  ports:
+    - {name: http, port: 8080, targetPort: 8080, nodePort: 30080}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: omnara
+  labels:
+    app.kubernetes.io/name: omnara
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app: omnara-api
+  template:
+    metadata:
+      labels:
+        app: omnara-api
+    spec:
+      imagePullSecrets:
+        - name: swr-pull
+      containers:
+        - name: api
+          image: swr.cn-north-9.myhuaweicloud.com/link-seek/omnara-api-k8s:0.2.29-k8s.6@sha256:359fd1ef3090b08a33f1400805e6e0ca0054b87ac15c9a7358df921d84f32ab7
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: admin, containerPort: 8081}
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: omnara-env, key: POSTGRES_PASSWORD}}
+            - name: OMNARA_DATABASE_URL
+              value: "postgres://omnara:$(POSTGRES_PASSWORD)@postgres:5432/omnara?sslmode=disable"
+            - {name: OMNARA_REDIS_URL, value: "redis://redis:6379/0"}
+            - {name: OMNARA_PUBLIC_URL, value: "http://192.168.1.76:30080"}
+            - {name: OMNARA_LOG_LEVEL, value: info}
+            - {name: OMNARA_ALLOW_INSECURE_DEV_DEFAULTS, value: "1"}
+            - name: OMNARA_SECRET_ENCRYPTION_KEYS
+              valueFrom: {secretKeyRef: {name: omnara-env, key: SECRET_ENCRYPTION_KEYS}}
+            - name: OMNARA_SECRET_ENCRYPTION_ACTIVE_KEY_ID
+              valueFrom: {secretKeyRef: {name: omnara-env, key: SECRET_ENCRYPTION_ACTIVE_KEY_ID}}
+            - name: OMNARA_SKILL_DOWNLOAD_SIGNING_KEY
+              valueFrom: {secretKeyRef: {name: omnara-env, key: SKILL_DOWNLOAD_SIGNING_KEY}}
+            - {name: OMNARA_BLOB_S3_BUCKET, value: omnara}
+            - {name: OMNARA_BLOB_S3_REGION, value: us-east-1}
+            - {name: OMNARA_BLOB_S3_ENDPOINT, value: "http://rustfs:9000"}
+            - {name: OMNARA_BLOB_S3_ACCESS_KEY_ID, value: omnara}
+            - name: OMNARA_BLOB_S3_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: omnara-env, key: BLOB_SECRET}}
+            - {name: OMNARA_BLOB_S3_USE_PATH_STYLE, value: "1"}
+            - {name: OMNARA_MEMORY_DIR, value: /var/lib/omnara/memory}
+            - {name: OMNARA_EMAIL_DRIVER, value: console}
+            - {name: OMNARA_EMAIL_FROM, value: poc@linkseek.net.cn}
+            - {name: OMNARA_AUTH_SIGNUP_ENABLED, value: "1"}
+            - {name: OMNARA_AUTH_PASSWORD_RESET_ENABLED, value: "0"}
+            - {name: OMNARA_TRUSTED_PROXY_CIDRS, value: "10.244.0.0/16,10.96.0.0/12"}
+            - {name: OMNARA_PRIVATE_ENDPOINT_CIDRS, value: "192.168.1.41:6443"}
+            - {name: OMNARA_KUBERNETES_POOLS_ENABLED, value: "1"}
+            - {name: OMNARA_DOCKER_POOLS_ENABLED, value: "0"}
+          volumeMounts:
+            - {name: memory, mountPath: /var/lib/omnara/memory}
+          readinessProbe:
+            httpGet: {path: /readyz, port: 8081}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8081}
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: 2000m, memory: 4Gi}
+      volumes:
+        - name: memory
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: omnara
+  labels:
+    app.kubernetes.io/name: omnara
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app: omnara-worker
+  template:
+    metadata:
+      labels:
+        app: omnara-worker
+    spec:
+      imagePullSecrets:
+        - name: swr-pull
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: worker
+          image: swr.cn-north-9.myhuaweicloud.com/link-seek/omnara-worker-k8s:0.2.29-k8s.6@sha256:497ccdaad50ceabe9e39ca7cf59793ea9242b6cee350288866787ce7d3f89ae6
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: omnara-env, key: POSTGRES_PASSWORD}}
+            - name: OMNARA_DATABASE_URL
+              value: "postgres://omnara:$(POSTGRES_PASSWORD)@postgres:5432/omnara?sslmode=disable"
+            - {name: OMNARA_REDIS_URL, value: "redis://redis:6379/0"}
+            - {name: OMNARA_PUBLIC_URL, value: "http://192.168.1.76:30080"}
+            - {name: OMNARA_LOG_LEVEL, value: info}
+            - {name: OMNARA_ALLOW_INSECURE_DEV_DEFAULTS, value: "1"}
+            - name: OMNARA_SECRET_ENCRYPTION_KEYS
+              valueFrom: {secretKeyRef: {name: omnara-env, key: SECRET_ENCRYPTION_KEYS}}
+            - name: OMNARA_SECRET_ENCRYPTION_ACTIVE_KEY_ID
+              valueFrom: {secretKeyRef: {name: omnara-env, key: SECRET_ENCRYPTION_ACTIVE_KEY_ID}}
+            - name: OMNARA_SKILL_DOWNLOAD_SIGNING_KEY
+              valueFrom: {secretKeyRef: {name: omnara-env, key: SKILL_DOWNLOAD_SIGNING_KEY}}
+            - {name: OMNARA_BLOB_S3_BUCKET, value: omnara}
+            - {name: OMNARA_BLOB_S3_REGION, value: us-east-1}
+            - {name: OMNARA_BLOB_S3_ENDPOINT, value: "http://rustfs:9000"}
+            - {name: OMNARA_BLOB_S3_ACCESS_KEY_ID, value: omnara}
+            - name: OMNARA_BLOB_S3_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: omnara-env, key: BLOB_SECRET}}
+            - {name: OMNARA_BLOB_S3_USE_PATH_STYLE, value: "1"}
+            - {name: OMNARA_MEMORY_DIR, value: /var/lib/omnara/memory}
+            - {name: OMNARA_DRAIN_TIMEOUT, value: 20s}
+            - {name: OMNARA_TRUSTED_PROXY_CIDRS, value: "10.244.0.0/16,10.96.0.0/12"}
+            - {name: OMNARA_PRIVATE_ENDPOINT_CIDRS, value: "192.168.1.41:6443"}
+            - {name: OMNARA_KUBERNETES_POOLS_ENABLED, value: "1"}
+          volumeMounts:
+            - {name: memory, mountPath: /var/lib/omnara/memory}
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: 4000m, memory: 8Gi}
+      volumes:
+        - name: memory
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: maintenance
+  namespace: omnara
+  labels:
+    app.kubernetes.io/name: omnara
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app: omnara-maintenance
+  template:
+    metadata:
+      labels:
+        app: omnara-maintenance
+    spec:
+      imagePullSecrets:
+        - name: swr-pull
+      containers:
+        - name: maintenance
+          image: swr.cn-north-9.myhuaweicloud.com/link-seek/omnara-maintenance-k8s:0.2.29-k8s.6@sha256:a30c559bfb1bb36600e9acd8080b445c69075f9bb9da99a0ac8c03734ccbec2b
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: omnara-env, key: POSTGRES_PASSWORD}}
+            - name: OMNARA_DATABASE_URL
+              value: "postgres://omnara:$(POSTGRES_PASSWORD)@postgres:5432/omnara?sslmode=disable"
+            - {name: OMNARA_REDIS_URL, value: "redis://redis:6379/0"}
+            - {name: OMNARA_PUBLIC_URL, value: "http://192.168.1.76:30080"}
+            - {name: OMNARA_LOG_LEVEL, value: info}
+            - {name: OMNARA_ALLOW_INSECURE_DEV_DEFAULTS, value: "1"}
+            - name: OMNARA_SECRET_ENCRYPTION_KEYS
+              valueFrom: {secretKeyRef: {name: omnara-env, key: SECRET_ENCRYPTION_KEYS}}
+            - name: OMNARA_SECRET_ENCRYPTION_ACTIVE_KEY_ID
+              valueFrom: {secretKeyRef: {name: omnara-env, key: SECRET_ENCRYPTION_ACTIVE_KEY_ID}}
+            - name: OMNARA_SKILL_DOWNLOAD_SIGNING_KEY
+              valueFrom: {secretKeyRef: {name: omnara-env, key: SKILL_DOWNLOAD_SIGNING_KEY}}
+            - {name: OMNARA_BLOB_S3_BUCKET, value: omnara}
+            - {name: OMNARA_BLOB_S3_REGION, value: us-east-1}
+            - {name: OMNARA_BLOB_S3_ENDPOINT, value: "http://rustfs:9000"}
+            - {name: OMNARA_BLOB_S3_ACCESS_KEY_ID, value: omnara}
+            - name: OMNARA_BLOB_S3_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: omnara-env, key: BLOB_SECRET}}
+            - {name: OMNARA_BLOB_S3_USE_PATH_STYLE, value: "1"}
+            - {name: OMNARA_MEMORY_DIR, value: /var/lib/omnara/memory}
+            - {name: OMNARA_TRUSTED_PROXY_CIDRS, value: "10.244.0.0/16,10.96.0.0/12"}
+            - {name: OMNARA_PRIVATE_ENDPOINT_CIDRS, value: "192.168.1.41:6443"}
+          volumeMounts:
+            - {name: memory, mountPath: /var/lib/omnara/memory}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 1000m, memory: 1Gi}
+      volumes:
+        - name: memory
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: omnara
+  labels:
+    app.kubernetes.io/name: omnara
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app: omnara-web
+  template:
+    metadata:
+      labels:
+        app: omnara-web
+    spec:
+      imagePullSecrets:
+        - name: swr-pull
+      containers:
+        - name: web
+          image: swr.cn-north-9.myhuaweicloud.com/link-seek/omnara-web-k8s:0.2.29-k8s.6@sha256:7370bd74de2de125ef6909dca32f944f9d8b4c084ab1b2d39f3bf0e4c1c8d1d7
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /, port: 8080}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: omnara
+  labels:
+    app.kubernetes.io/name: omnara
+spec:
+  selector:
+    app: omnara-web
+  ports:
+    - {name: http, port: 8080, targetPort: 8080}
