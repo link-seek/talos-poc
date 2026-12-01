@@ -1,8 +1,9 @@
 # HTTPS 入口（POC 自签 CA）：给机器 Pod 的 omnarad 一个 https 的 API URL，同时暴露 web UI。
-# omnarad 拒绝非 https 的远程 API URL；Talos POC 没有公网证书，所以：
-#   - 域名 omnara.192.168.1.76.nip.io 解析到 CP 私网 IP（nip.io）
-#   - ingress-nginx 用自签 CA 签的证书终止 TLS（secret omnara-poc-tls，不进仓）
-#   - 机器镜像内置该 CA（见 docs：omnara-machine 镜像），所以 curl/Go 都信任
+# 两条 host 并存：
+#   - omnara.192.168.1.76.nip.io：CP 私网 IP，集群内/同 VPC 直连（机器回调、内网排查）
+#   - omnara.xieyucheng.top：公网入口，走 Cloudflare Tunnel（apps/omnara/tunnel.yaml）
+# 公网这一跳由 cloudflared 以 noTLSVerify 回源，因此自签证书链不影响外部访问；
+# 浏览器看到的是 Cloudflare 边缘证书。secret omnara-poc-tls 不进仓。
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -15,10 +16,11 @@ spec:
   tls:
     - hosts:
         - omnara.192.168.1.76.nip.io
+        - omnara.xieyucheng.top
       secretName: omnara-poc-tls
   rules:
     - host: omnara.192.168.1.76.nip.io
-      http:
+      http: &omnara_paths
         paths:
           - path: /api
             pathType: Prefix
@@ -62,3 +64,5 @@ spec:
                 name: web
                 port:
                   number: 8080
+    - host: omnara.xieyucheng.top
+      http: *omnara_paths

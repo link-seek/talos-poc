@@ -1,6 +1,8 @@
 # api / worker / maintenance / web。
 # - 公共 env：DB（密码插值）/redis/S3（集群内 rustfs）/PUBLIC_URL/加密/签名；POC 开 insecure dev
 #   （http、console 邮件），生产用生产 overlay 的值。
+# - 公网入口 omnara.xieyucheng.top（Cloudflare Tunnel）；OMNARA_PUBLIC_URL 必须与之完全一致，
+#   否则 api 的 Host/CSRF 校验和前端绝对 URL 都会指向不可达的 nip.io 地址。
 # - OMNARA_PRIVATE_ENDPOINT_CIDRS 含 k3s API（192.168.1.41:6443），否则 provider 的 SSRF allowlist 拒绝出站。
 # - api 额外开 OMNARA_KUBERNETES_POOLS_ENABLED=1；worker 负责真正下发机器 Pod（catalog 始终含 kubernetes）。
 # - memory 卷用 emptyDir：api/worker/maintenance 各挂各的（POC 不共享记忆；生产是 NFS RWX）。
@@ -64,7 +66,7 @@ spec:
             - name: OMNARA_DATABASE_URL
               value: "postgres://omnara:$(POSTGRES_PASSWORD)@postgres:5432/omnara?sslmode=disable"
             - {name: OMNARA_REDIS_URL, value: "redis://redis:6379/0"}
-            - {name: OMNARA_PUBLIC_URL, value: "https://omnara.192.168.1.76.nip.io:31724"}
+            - {name: OMNARA_PUBLIC_URL, value: "https://omnara.xieyucheng.top"}
             - {name: OMNARA_LOG_LEVEL, value: info}
             - {name: OMNARA_ALLOW_INSECURE_DEV_DEFAULTS, value: "1"}
             - name: OMNARA_SECRET_ENCRYPTION_KEYS
@@ -138,7 +140,7 @@ spec:
             - name: OMNARA_DATABASE_URL
               value: "postgres://omnara:$(POSTGRES_PASSWORD)@postgres:5432/omnara?sslmode=disable"
             - {name: OMNARA_REDIS_URL, value: "redis://redis:6379/0"}
-            - {name: OMNARA_PUBLIC_URL, value: "https://omnara.192.168.1.76.nip.io:31724"}
+            - {name: OMNARA_PUBLIC_URL, value: "https://omnara.xieyucheng.top"}
             - {name: OMNARA_LOG_LEVEL, value: info}
             - {name: OMNARA_ALLOW_INSECURE_DEV_DEFAULTS, value: "1"}
             - name: OMNARA_SECRET_ENCRYPTION_KEYS
@@ -197,7 +199,7 @@ spec:
             - name: OMNARA_DATABASE_URL
               value: "postgres://omnara:$(POSTGRES_PASSWORD)@postgres:5432/omnara?sslmode=disable"
             - {name: OMNARA_REDIS_URL, value: "redis://redis:6379/0"}
-            - {name: OMNARA_PUBLIC_URL, value: "https://omnara.192.168.1.76.nip.io:31724"}
+            - {name: OMNARA_PUBLIC_URL, value: "https://omnara.xieyucheng.top"}
             - {name: OMNARA_LOG_LEVEL, value: info}
             - {name: OMNARA_ALLOW_INSECURE_DEV_DEFAULTS, value: "1"}
             - name: OMNARA_SECRET_ENCRYPTION_KEYS

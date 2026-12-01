@@ -27,6 +27,7 @@ jobs:
       TALOSCONFIG: /home/runner/.talos/config
       SWR_LOGIN_USER: ${{ secrets.SWR_LOGIN_USER }}
       SWR_LOGIN_PASS: ${{ secrets.SWR_LOGIN_PASS }}
+      OMNARA_TUNNEL_TOKEN: ${{ secrets.OMNARA_TUNNEL_TOKEN }}
       MODE: ${{ inputs.mode }}
     steps:
       - uses: actions/checkout@v4
@@ -92,6 +93,14 @@ jobs:
             rm -f /tmp/dockerconfig.json
             echo "created swr-pull"
           fi
+          # tunnel token 由 cf-omnara-tunnel.yml 写入仓 Secret，这里每次同步（支持轮换）
+          if [ -n "${OMNARA_TUNNEL_TOKEN:-}" ]; then
+            kubectl -n omnara create secret generic omnara-tunnel \
+              --from-literal=token="$OMNARA_TUNNEL_TOKEN" --dry-run=client -o yaml | kubectl apply -f -
+            echo "synced omnara-tunnel"
+          else
+            echo "WARN: OMNARA_TUNNEL_TOKEN 未配置，cloudflared 会因缺 Secret 起不来"
+          fi
       - name: apply
         if: ${{ env.MODE == 'apply' }}
         run: |
@@ -99,7 +108,7 @@ jobs:
           kubectl apply -k apps/omnara
           kubectl -n omnara wait --for=condition=complete job/rustfs-init --timeout=600s
           kubectl -n omnara wait --for=condition=complete job/migrate --timeout=900s
-          for d in postgres redis rustfs api worker maintenance web; do
+          for d in postgres redis rustfs api worker maintenance web cloudflared; do
             kubectl -n omnara rollout status "deploy/$d" --timeout=300s
           done
       - name: report
@@ -109,8 +118,12 @@ jobs:
           kubectl -n omnara get deploy,svc
           kubectl -n omnara get jobs
           CP_EP="$(python3 -c "import yaml;print([n['talos_endpoint'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")"
+          kubectl -n omnara get deploy cloudflared -o wide || true
           curl -fsS -o /dev/null -w 'api /install/omnarad.sh -> %{http_code}\n' \
             "http://${CP_EP}:30080/install/omnarad.sh" || true
+          for u in https://omnara.xieyucheng.top/healthz https://omnara.xieyucheng.top/; do
+            curl -sS -o /dev/null -m 15 -w "public $u -> %{http_code} (%{time_total}s)\n" "$u" || true
+          done
           kubectl -n omnara logs deploy/api --tail=5 | tail -5 > /tmp/api-tail.log || true
           cat /tmp/api-tail.log >> "$GITHUB_STEP_SUMMARY" || true
       - name: dump diagnostics on failure
