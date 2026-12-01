@@ -7,6 +7,7 @@ kind: Kustomization
 #   - OMNARA_ALLOW_INSECURE_DEV_DEFAULTS=1 + OMNARA_EMAIL_DRIVER=console：
 #     POC 无公网 TLS、无 SMTP，验证码链路从 api 日志读取（生产必须关掉）
 #   - 公网入口 omnara.xieyucheng.top 由 cloudflared（tunnel.yaml）承接，ingress 侧仍是自签证书
+#   - 所有 Pod 钉 nodeSelector kubernetes.io/arch=amd64：镜像只有 amd64，ARM worker 已去污点可调度
 # 密钥（omnara-env / swr-pull / omnara-tunnel）不进仓，由 .github/workflows/deploy-omnara.yml 现建。
 resources:
   - namespace.yaml
