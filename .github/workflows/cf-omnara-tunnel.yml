@@ -1,0 +1,95 @@
+name: cf-omnara-tunnel
+# 声明式创建/对账 Omnara 的 Cloudflare Tunnel + DNS（org CF_PARENT_TOKEN）。
+# 配置源：apps/omnara/tunnel.json；plan=只读，apply=创建/更新并把 tunnel token 写入本仓 Secret。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "plan | apply"
+        type: choice
+        options: [plan, apply]
+        default: plan
+permissions:
+  contents: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CF_TOKEN: ${{ secrets.CF_PARENT_TOKEN }}
+      GH_TOKEN: ${{ secrets.PROD_GH_TOKEN }}
+      ACCOUNT_ID: 47ce24ced58f17c9fb15351adcbe67d4
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: reconcile tunnel + dns
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys, urllib.parse, urllib.request, urllib.error
+          TOKEN=os.environ["CF_TOKEN"]; ACCT=os.environ["ACCOUNT_ID"]; MODE=os.environ["MODE"]
+          BASE="https://api.cloudflare.com/client/v4"
+          def api(method, path, body=None):
+              data=None if body is None else json.dumps(body).encode()
+              req=urllib.request.Request(BASE+path, data=data, method=method,
+                  headers={"Authorization":"Bearer "+TOKEN, "Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      raw=r.read(); return r.status, (json.loads(raw) if raw else {})
+              except urllib.error.HTTPError as e:
+                  raw=e.read() or b""
+                  try: return e.code, json.loads(raw)
+                  except Exception: return e.code, {"raw":raw[:300].decode('utf-8','replace')}
+          def fail(msg, resp=None):
+              print("FAIL:", msg)
+              if resp: print("  ", json.dumps(resp)[:600])
+              sys.exit(1)
+          cfg=json.load(open("apps/omnara/tunnel.json"))
+          zone_name=cfg["zone"]; host=cfg["hostname"]; origin=cfg["origin"]; tname=cfg["tunnel_name"]
+          st,r=api("GET","/zones?name="+urllib.parse.quote(zone_name))
+          if st!=200 or not r.get("result"): fail("zone lookup", (st,r))
+          zid=r["result"][0]["id"]
+          st,r=api("GET",f"/accounts/{ACCT}/cfd_tunnel?is_deleted=false")
+          if st!=200: fail("tunnel list", (st,r))
+          found=[t for t in (r.get("result") or []) if t.get("name")==tname]
+          tunnel=found[0] if found else None
+          print("zone:",zid,"tunnel:", (tunnel or {}).get("id"), "exists" if tunnel else "missing")
+          st,r=api("GET",f"/zones/{zid}/dns_records?name={urllib.parse.quote(host)}")
+          if st!=200: fail("dns lookup", (st,r))
+          dns=(r.get("result") or [])
+          print("dns:", [(x.get("type"),x.get("content"),x.get("proxied")) for x in dns] or "missing")
+          if MODE=="plan":
+              print("PLAN: would ensure tunnel", tname, "ingress", host, "->", origin, "and CNAME -> <tunnel>.cfargotunnel.com (proxied)")
+              sys.exit(0)
+          if not tunnel:
+              st,r=api("POST",f"/accounts/{ACCT}/cfd_tunnel", {"name":tname,"config_src":"cloudflare"})
+              if st not in (200,201): fail("tunnel create", (st,r))
+              tunnel=r["result"]; print("created tunnel", tunnel["id"])
+          tid=tunnel["id"]
+          config={"config":{"ingress":[
+              {"hostname":host,"service":origin,
+               "originRequest":{"noTLSVerify":True,"originServerName":host,"httpHostHeader":host}},
+              {"service":"http_status:404"}]}}
+          st,r=api("PUT",f"/accounts/{ACCT}/cfd_tunnel/{tid}/configurations", config)
+          if st!=200: fail("tunnel config", (st,r))
+          print("tunnel config updated")
+          target=f"{tid}.cfargotunnel.com"
+          if dns:
+              d=dns[0]; st,r=api("PATCH",f"/zones/{zid}/dns_records/{d['id']}",
+                  {"type":"CNAME","name":host,"content":target,"proxied":True,"ttl":1})
+              if st!=200: fail("dns update", (st,r))
+              print("dns updated", host, "->", target)
+          else:
+              st,r=api("POST",f"/zones/{zid}/dns_records",
+                  {"type":"CNAME","name":host,"content":target,"proxied":True,"ttl":1})
+              if st not in (200,201): fail("dns create", (st,r))
+              print("dns created", host, "->", target)
+          st,r=api("GET",f"/accounts/{ACCT}/cfd_tunnel/{tid}/token")
+          if st!=200 or not isinstance(r.get("result"),str): fail("tunnel token", (st,r))
+          token=r["result"]
+          print("::add-mask::"+token)
+          repo=os.environ.get("GITHUB_REPOSITORY","link-seek/talos-poc")
+          cp=subprocess.run(["gh","secret","set","OMNARA_TUNNEL_TOKEN","-R",repo],input=token,text=True,capture_output=True)
+          if cp.returncode!=0: fail("gh secret set: "+(cp.stderr or cp.stdout)[:300])
+          print("OMNARA_TUNNEL_TOKEN written to", repo)
+          print("tunnel id:",tid)
+          PY
