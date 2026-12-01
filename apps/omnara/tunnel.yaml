@@ -1,0 +1,78 @@
+# Cloudflare Tunnel 连接器（方案 C：connector 与 origin 同集群，不依赖外部 connector）。
+# - tunnel/config/DNS 由 .github/workflows/cf-omnara-tunnel.yml 声明式对账（org CF_PARENT_TOKEN）
+# - token 不进仓：deploy-omnara.yml 从 Secret OMNARA_TUNNEL_TOKEN 现建 Secret omnara-tunnel
+# - 2 副本 + 反亲和：单副本滚动/节点抖动不掉线；资源很小
+# - 入口链路：Cloudflare 边缘 → tunnel → https://192.168.1.76:31724（ingress-nginx，noTLSVerify）
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+  namespace: omnara
+  labels:
+    app.kubernetes.io/name: omnara
+    app.kubernetes.io/component: tunnel
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels:
+      app: omnara-cloudflared
+  template:
+    metadata:
+      labels:
+        app: omnara-cloudflared
+    spec:
+      imagePullSecrets:
+        - name: swr-pull
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: omnara-cloudflared
+      containers:
+        - name: cloudflared
+          image: swr.cn-north-9.myhuaweicloud.com/link-seek/cloudflared@sha256:c3f24df7c5e68c1467afc5486c155689f247eb02246b3a124fc5f42458728672
+          args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef: {name: omnara-tunnel, key: token}
+            # http2 走单条长连接即可；POC 无 UDP 依赖
+            - {name: TUNNEL_TRANSPORT_PROTOCOL, value: http2}
+            - {name: TUNNEL_METRICS, value: "0.0.0.0:2000"}
+            - {name: NO_AUTOUPDATE, value: "true"}
+            # 只读根文件系统下给 cloudflared 一个可写的家目录/临时目录
+            - {name: HOME, value: /tmp}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+          ports:
+            - {name: metrics, containerPort: 2000}
+          readinessProbe:
+            httpGet: {path: /ready, port: 2000}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /ready, port: 2000}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 300m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities: {drop: ["ALL"]}
+      volumes:
+        - name: tmp
+          emptyDir: {}
