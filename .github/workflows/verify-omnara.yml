@@ -61,6 +61,21 @@ jobs:
             kubectl -n omnara exec deploy/postgres -- psql -U omnara -d omnara -tAc \
               "select lifecycle_state, count(*) from machines group by 1;"
             echo
+            echo "## maintenance"
+            kubectl -n omnara describe deploy maintenance | tail -20
+            kubectl -n omnara logs deploy/maintenance --tail=20 || true
+            echo
+            echo "## cloudflared"
+            kubectl -n omnara get pods -l app=omnara-cloudflared -o wide
+            kubectl -n omnara logs deploy/cloudflared --tail=20 || true
+            echo
+            echo "## public entry"
+            curl -sS -o /dev/null -m 15 -w 'public /healthz -> %{http_code}\n' https://omnara.xieyucheng.top/healthz || true
+            curl -sS -o /dev/null -m 15 -w 'public / -> %{http_code}\n' https://omnara.xieyucheng.top/ || true
+            echo
+            echo "## events"
+            kubectl -n omnara get events --sort-by=.lastTimestamp | tail -12 || true
+            echo
             echo "## health"
             curl -ksS --resolve "omnara.192.168.1.76.nip.io:31724:${CP_EP}" \
               -o /dev/null -w 'healthz=%{http_code}\n' https://omnara.192.168.1.76.nip.io:31724/healthz || true
