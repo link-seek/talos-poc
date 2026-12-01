@@ -105,6 +105,8 @@ jobs:
         if: ${{ env.MODE == 'apply' }}
         run: |
           set -euo pipefail
+          # Job 的 pod 模板不可变：先删已完成的一次性 Job 再重建（rustfs-init/migrate 都幂等）
+          kubectl -n omnara delete job rustfs-init migrate --ignore-not-found --wait=true --timeout=180s
           kubectl apply -k apps/omnara
           kubectl -n omnara wait --for=condition=complete job/rustfs-init --timeout=600s
           kubectl -n omnara wait --for=condition=complete job/migrate --timeout=900s
