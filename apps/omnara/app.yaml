@@ -54,6 +54,10 @@ spec:
     spec:
       imagePullSecrets:
         - name: swr-pull
+      # 镜像只有 amd64（omnara 各组件 + postgres/valkey/rustfs）；ARM worker 已可调度，
+      # 这里显式钉住架构，避免 Pod 被放到 arm64 节点后 no match for platform。
+      nodeSelector:
+        kubernetes.io/arch: amd64
       containers:
         - name: api
           image: swr.cn-north-9.myhuaweicloud.com/link-seek/omnara-api-k8s:0.2.29-k8s.6@sha256:359fd1ef3090b08a33f1400805e6e0ca0054b87ac15c9a7358df921d84f32ab7
@@ -130,6 +134,10 @@ spec:
     spec:
       imagePullSecrets:
         - name: swr-pull
+      # 镜像只有 amd64（omnara 各组件 + postgres/valkey/rustfs）；ARM worker 已可调度，
+      # 这里显式钉住架构，避免 Pod 被放到 arm64 节点后 no match for platform。
+      nodeSelector:
+        kubernetes.io/arch: amd64
       terminationGracePeriodSeconds: 30
       containers:
         - name: worker
@@ -190,6 +198,10 @@ spec:
     spec:
       imagePullSecrets:
         - name: swr-pull
+      # 镜像只有 amd64（omnara 各组件 + postgres/valkey/rustfs）；ARM worker 已可调度，
+      # 这里显式钉住架构，避免 Pod 被放到 arm64 节点后 no match for platform。
+      nodeSelector:
+        kubernetes.io/arch: amd64
       containers:
         - name: maintenance
           image: swr.cn-north-9.myhuaweicloud.com/link-seek/omnara-maintenance-k8s:0.2.29-k8s.6@sha256:a30c559bfb1bb36600e9acd8080b445c69075f9bb9da99a0ac8c03734ccbec2b
@@ -247,6 +259,10 @@ spec:
     spec:
       imagePullSecrets:
         - name: swr-pull
+      # 镜像只有 amd64（omnara 各组件 + postgres/valkey/rustfs）；ARM worker 已可调度，
+      # 这里显式钉住架构，避免 Pod 被放到 arm64 节点后 no match for platform。
+      nodeSelector:
+        kubernetes.io/arch: amd64
       containers:
         - name: web
           image: swr.cn-north-9.myhuaweicloud.com/link-seek/omnara-web-k8s:0.2.29-k8s.6@sha256:7370bd74de2de125ef6909dca32f944f9d8b4c084ab1b2d39f3bf0e4c1c8d1d7

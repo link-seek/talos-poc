@@ -26,6 +26,10 @@ spec:
     spec:
       imagePullSecrets:
         - name: swr-pull
+      # 镜像只有 amd64（omnara 各组件 + postgres/valkey/rustfs）；ARM worker 已可调度，
+      # 这里显式钉住架构，避免 Pod 被放到 arm64 节点后 no match for platform。
+      nodeSelector:
+        kubernetes.io/arch: amd64
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:

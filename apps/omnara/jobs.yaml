@@ -17,6 +17,10 @@ spec:
       restartPolicy: Never
       imagePullSecrets:
         - name: swr-pull
+      # 镜像只有 amd64（omnara 各组件 + postgres/valkey/rustfs）；ARM worker 已可调度，
+      # 这里显式钉住架构，避免 Pod 被放到 arm64 节点后 no match for platform。
+      nodeSelector:
+        kubernetes.io/arch: amd64
       containers:
         - name: init
           image: swr.cn-north-9.myhuaweicloud.com/link-seek/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2
@@ -57,6 +61,10 @@ spec:
       restartPolicy: Never
       imagePullSecrets:
         - name: swr-pull
+      # 镜像只有 amd64（omnara 各组件 + postgres/valkey/rustfs）；ARM worker 已可调度，
+      # 这里显式钉住架构，避免 Pod 被放到 arm64 节点后 no match for platform。
+      nodeSelector:
+        kubernetes.io/arch: amd64
       initContainers:
         - name: pg-wait
           image: swr.cn-north-9.myhuaweicloud.com/link-seek/postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
