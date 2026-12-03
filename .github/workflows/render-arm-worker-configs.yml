@@ -89,8 +89,10 @@ jobs:
           outer_docs = [d for d in yaml.safe_load_all(open("/tmp/template.yaml")) if isinstance(d, dict) and "spec" in d]
           outer = outer_docs[0]
           docs = [d for d in yaml.safe_load_all(outer["spec"]) if isinstance(d, dict) and d]
-          # 去掉现有 worker 的 KubeNodeConfig（egress taint/labels 不继承）
+          # 去掉现有 worker 的 KubeNodeConfig（egress taint/labels 不继承）；
+          # 用 ARM 角色补丁重建，并带 nodeIP 子网，保证 talos-verify 能看到声明。
           docs = [d for d in docs if d.get("kind") != "KubeNodeConfig"]
+          role_knc = yaml.safe_load(open("talos/patches/kubenode-arm-worker.yaml"))
           for n in nodes:
               cfg = copy.deepcopy(docs)
               top = next(d for d in cfg if "machine" in d)
@@ -110,6 +112,9 @@ jobs:
               inst["wipe"] = True
               key, tags = mint_key()
               print("%s: minted ts key tags=%s" % (n["name"], tags))
+              knc = copy.deepcopy(role_knc)
+              knc["nodeIP"] = {"validSubnets": [n.get("node_cidr", "10.0.0.0/24")]}
+              cfg.append(knc)
               hc = next((d for d in cfg if d.get("kind") == "HostnameConfig"), None)
               if hc is None:
                   hc = {"apiVersion": "v1alpha1", "kind": "HostnameConfig"}
