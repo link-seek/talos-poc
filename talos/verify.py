@@ -27,6 +27,22 @@ def load_patch_docs():
     return docs
 
 
+# 角色补丁只对匹配的节点生效；arch 缺省时按名字猜（talos-arm-* → arm64）。
+ROLE_KUBENODE = {
+    ("worker", "amd64"): "kubenode-worker.yaml",
+    ("worker", "arm64"): "kubenode-arm-worker.yaml",
+}
+
+
+def role_kubenode(node):
+    arch = node.get("arch") or ("arm64" if "arm" in node.get("name", "") else "amd64")
+    name = ROLE_KUBENODE.get((node.get("role"), arch))
+    if not name:
+        return None
+    p = os.path.join(ROOT, "patches", name)
+    return load_yaml(p) if os.path.exists(p) else None
+
+
 def subst(obj, env):
     if isinstance(obj, dict):
         return {k: subst(v, env) for k, v in obj.items()}
@@ -56,6 +72,14 @@ def expected_docs(node, version, schematic_id):
                     "node.kubernetes.io/exclude-from-external-load-balancers": ""}
                    if node["role"] == "controlplane" else {}),
     }]
+    role_patch = role_kubenode(node)
+    if role_patch:
+        base = docs[0]
+        base["labels"] = {**(base.get("labels") or {}), **(role_patch.get("labels") or {})}
+        if role_patch.get("taints") is not None:
+            base["taints"] = role_patch.get("taints") or {}
+        if role_patch.get("nodeIP"):
+            base["nodeIP"] = role_patch["nodeIP"]
     for d in load_patch_docs():
         d = subst(d, env)
         if d.get("kind") == "ExtensionServiceConfig":

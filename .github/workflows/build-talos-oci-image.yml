@@ -30,6 +30,7 @@ jobs:
       VERSION: ${{ inputs.talos_version }}
       ARCH: ${{ inputs.arch }}
     steps:
+      - uses: actions/checkout@v4
       - name: install tools
         run: |
           set -euo pipefail
@@ -51,8 +52,13 @@ jobs:
       - name: download + convert
         run: |
           set -euo pipefail
+          # 必须走 factory + 仓里的 schematic（含 tailscale 等扩展）；直下 GitHub 的
+          # vanilla metal 镜像是干净的，装出来没有 ext-tailscale，CI 管理通道会断。
+          SCHEMATIC="$(cat talos/schematic-id)"
+          [ -n "$SCHEMATIC" ] || { echo "FAIL: talos/schematic-id 为空"; exit 1; }
           NAME="metal-${ARCH}.raw.zst"
-          URL="https://github.com/siderolabs/talos/releases/download/${VERSION}/${NAME}"
+          URL="https://factory.talos.dev/image/${SCHEMATIC}/${VERSION}/${NAME}"
+          echo "source: $URL"
           curl -fL --retry 3 --retry-delay 5 -o /tmp/talos.raw.zst "$URL"
           ls -lh /tmp/talos.raw.zst
           zstd -d -f /tmp/talos.raw.zst -o /tmp/talos.raw

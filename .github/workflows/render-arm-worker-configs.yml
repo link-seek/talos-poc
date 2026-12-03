@@ -60,39 +60,75 @@ jobs:
           set -euo pipefail
           talosctl --talosconfig "$TALOSCONFIG" -e "$TEMPLATE_ENDPOINT" -n "$TEMPLATE_ENDPOINT" get machineconfig -o yaml > /tmp/template.yaml
           python3 - <<'PY'
-          import copy, json, os, subprocess, yaml, pathlib
+          import copy, json, os, urllib.request, urllib.error, yaml, pathlib
           nodes = json.loads(os.environ["NODES_JSON"])
+          token = os.environ["TS_API_KEY"].strip()
+
+          def mint_key():
+              # 每台节点单独签发；优先 tag:oci（CI/集群互通），失败回落 tag:github。
+              for tags in (["tag:oci"], ["tag:github"], None):
+                  body = {"capabilities": {"devices": {"create": {
+                      "reusable": False, "ephemeral": False, "preauthorized": True}}},
+                      "expirySeconds": 3600}
+                  if tags:
+                      body["capabilities"]["devices"]["create"]["tags"] = tags
+                  req = urllib.request.Request(
+                      "https://api.tailscale.com/api/v2/tailnet/-/keys",
+                      data=json.dumps(body).encode(), method="POST",
+                      headers={"Authorization": "Bearer " + token,
+                               "Content-Type": "application/json"})
+                  try:
+                      with urllib.request.urlopen(req, timeout=30) as r:
+                          key = json.loads(r.read()).get("key") or ""
+                      if key:
+                          return key, tags
+                  except urllib.error.HTTPError as e:
+                      print("mint failed tags=%s http=%s" % (tags, e.code))
+              raise SystemExit("mint ts key failed")
+
           outer_docs = [d for d in yaml.safe_load_all(open("/tmp/template.yaml")) if isinstance(d, dict) and "spec" in d]
           outer = outer_docs[0]
           docs = [d for d in yaml.safe_load_all(outer["spec"]) if isinstance(d, dict) and d]
           # 去掉现有 worker 的 KubeNodeConfig（egress taint/labels 不继承）
           docs = [d for d in docs if d.get("kind") != "KubeNodeConfig"]
-          auth = ""
-          for d in docs:
-              if d.get("kind") == "ExtensionServiceConfig" and d.get("name") == "tailscale":
-                  for e in d.get("environment") or []:
-                      if isinstance(e, str) and e.startswith("TS_AUTHKEY="):
-                          auth = e.split("=", 1)[1]
-          print("template TS_AUTHKEY present:", bool(auth))
           for n in nodes:
               cfg = copy.deepcopy(docs)
               top = next(d for d in cfg if "machine" in d)
-              net = top["machine"].setdefault("network", {})
+              net = top["machine"].get("network")
+              if not isinstance(net, dict):
+                  net = top["machine"]["network"] = {}
               net.pop("interfaces", None)          # 走 DHCP，避免网卡名不匹配
-              net["hostname"] = n["name"]
+              net.pop("hostname", None)            # v1.14 起 hostname 在 HostnameConfig
+              feat = top["machine"].get("features")
+              if isinstance(feat, dict):
+                  feat.pop("stableHostname", None)
               top["machine"]["certSANs"] = [n["address"], n["public_ip"], "127.0.0.1", "100.64.0.0/10"]
-              inst = top["machine"].setdefault("install", {})
+              inst = top["machine"].get("install")
+              if not isinstance(inst, dict):
+                  inst = top["machine"]["install"] = {}
               inst["disk"] = "/dev/sda"
               inst["wipe"] = True
-              if auth:
-                  for d in cfg:
-                      if d.get("kind") == "ExtensionServiceConfig" and d.get("name") == "tailscale":
-                          d["environment"] = [
-                              "TS_AUTHKEY=" + auth,
-                              "TS_HOSTNAME=" + n["name"],
-                              "TS_AUTH_ONCE=true",
-                              "TS_EXTRA_ARGS=--accept-dns=false",
-                          ]
+              key, tags = mint_key()
+              print("%s: minted ts key tags=%s" % (n["name"], tags))
+              hc = next((d for d in cfg if d.get("kind") == "HostnameConfig"), None)
+              if hc is None:
+                  hc = {"apiVersion": "v1alpha1", "kind": "HostnameConfig"}
+                  cfg.append(hc)
+              hc["auto"] = "off"
+              hc["hostname"] = n["name"]
+              ks = next((d for d in cfg if d.get("kind") == "KubeSpanEndpointsConfig"), None)
+              if ks is None:
+                  ks = {"apiVersion": "v1alpha1", "kind": "KubeSpanEndpointsConfig"}
+                  cfg.append(ks)
+              ks["extraAnnouncedEndpoints"] = [n["public_ip"] + ":51820"]
+              for d in cfg:
+                  if d.get("kind") == "ExtensionServiceConfig" and d.get("name") == "tailscale":
+                      d["environment"] = [
+                          "TS_AUTHKEY=" + key,
+                          "TS_HOSTNAME=" + n["name"],
+                          "TS_AUTH_ONCE=true",
+                          "TS_EXTRA_ARGS=--accept-dns=false",
+                      ]
               pathlib.Path(f"/tmp/{n['name']}.yaml").write_text(yaml.safe_dump_all(cfg, sort_keys=False))
           PY
           printf '%s' "$CERT_B64" | base64 -d > /tmp/recipient.pem
