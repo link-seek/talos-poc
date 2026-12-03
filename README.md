@@ -8,6 +8,8 @@ Talos Linux + Kubernetes + Flux + Kyverno，跨云单集群；网络走 KubeSpan
 |---|---|---|---|
 | control-plane | 华为云 ECS（cn-north-9） | 私网 `192.168.1.76`，EIP `121.37.127.178`，tailnet `100.123.248.30` | Talos v1.14.7 / K8s v1.37.1 |
 | worker | OCI Tokyo（VM.Standard.E2.1.Micro） | 私网 `10.0.0.248`，公网 `129.203.168.107`，tailnet `100.99.14.109` | Talos v1.14.7 / K8s v1.37.1 |
+| worker（arm64） | OCI Tokyo（A1.Flex 1 OCPU / 6 GB） | 私网 `10.0.0.166`，公网 `168.110.17.207`，tailnet `100.74.230.25` | Talos v1.14.7 / K8s v1.37.1 |
+| worker（arm64） | OCI Tokyo（A1.Flex 1 OCPU / 6 GB） | 私网 `10.0.0.68`，公网 `168.110.31.221`，tailnet `100.80.60.101` | Talos v1.14.7 / K8s v1.37.1 |
 
 集群组件：
 

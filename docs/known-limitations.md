@@ -5,7 +5,8 @@
 | 控制面 HA | ❌ 未做 | 单控制面 + 单 etcd，重启期间无法调度。需要再加 2 台节点（etcd quorum=3） |
 | 持久存储 | ❌ 未做 | 没有 StorageClass/CSI，有状态业务不能上。需要 Longhorn（`iscsi-tools`/`util-linux` 扩展）或云盘 CSI |
 | 跨云链路 | ⚠️ 10–20% 丢包 | 公网 UDP 跨境质量；要稳定需 VPN/专线，或回 L0 让 tailnet 兜底 |
-| Talos CI | ⚠️ 缺 secret | `talos-verify/apply/upgrade` 需要 `TS_API_KEY` 才能进 tailnet；`render --base` 需要 base config secret |
+| ARM worker | ✅ 已加固 | 镜像含 tailscale 扩展、每台独立 key、KubeSpan 端点按节点；当前 `arm64:NoSchedule` 当容量储备 |
+| Talos CI | ✅ 已配 | `TS_API_KEY`/`TALOSCONFIG_B64` 已配；`render --base` 仍需 base config secret |
 | Flannel MTU | ✅ 已纳管 | `addons/flannel-mtu` 由 Flux 管 `kube-flannel-cfg`（MTU=1200），Talos 重建后自动纠偏 |
 | OCI 公网 IP | ✅ 已验证 | 实例重建后 IP 变：`scripts/sync-oci-endpoint.sh` 同步 SG + KubeSpan 端点 |
 | tailnet 重打 tag | ✅ 已验证 | `scripts/retag-tailnet.sh`（调用 infra 仓的 `ts-acl-apply`） |
