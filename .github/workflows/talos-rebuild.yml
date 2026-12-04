@@ -85,9 +85,9 @@ jobs:
           CP="$(python3 scripts/talnet-ip.py host-192-168-1-76)"
           talosctl --talosconfig out/talosconfig config endpoint "$CP"
           talosctl --talosconfig out/talosconfig config node 192.168.1.76
-          # 幂等：teardown 后 bootstrap 只做一次；重跑/补跑时 etcd 已健康就跳过。
-          if talosctl --talosconfig out/talosconfig -e "$CP" -n 192.168.1.76 service etcd 2>/dev/null | grep -qE 'etcd.*Running.*OK'; then
-            echo "etcd already healthy; skip bootstrap"
+          # 幂等：teardown 后 bootstrap 只做一次；重跑/补跑时 etcd 已有成员就跳过。
+          if talosctl --talosconfig out/talosconfig -e "$CP" -n 192.168.1.76 etcd members >/dev/null 2>&1; then
+            echo "etcd already bootstrapped; skip bootstrap"
           else
             talosctl --talosconfig out/talosconfig -e "$CP" -n 192.168.1.76 bootstrap
           fi
