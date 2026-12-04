@@ -39,3 +39,7 @@ talosctl -e <tailnet-ip> -n <tailnet-ip> apply-config --file out/<node>.yaml --m
 3. **密钥不进 Git 明文**：`secrets.enc.yaml` / `tailscale-auth.enc.yaml` 是 SOPS 密文；age 私钥只在 GitHub Secrets。
 4. **不写死 tailnet IP**：拆建会重建 tailnet 设备，CI 用 `scripts/talnet-ip.py` 现查。
 5. **不用 full reset**：子网/安全列表只放行 mgmt 跳板进 50000，full reset 后远程建不回来；拆建走官方 staged + 擦 EPHEMERAL（见 `docs/runbooks/rebuild-official.md`）。
+
+## 相关脚本
+
+配置生成、tailnet 解析、节点统计等 CLI 在 `scripts/`，索引见 [`scripts/README.md`](../scripts/README.md)；本目录只放声明式输入（`nodes.yaml` / `patches/` / `secrets.enc.yaml`），不放 `out/` 渲染产物。
