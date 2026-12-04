@@ -1,5 +1,6 @@
 name: talos-apply
-# 收敛节点配置：渲染完整 machine config -> dry-run -> apply（默认 try 模式，5 分钟不健康自动回滚）。
+# 收敛节点配置：官方 gen config -> dry-run -> apply（默认 try，5 分钟不健康自动回滚）。
+# 不渲染、不读现网：配置完全来自 Git + SOPS。
 on:
   workflow_dispatch:
     inputs:
@@ -13,9 +14,9 @@ on:
         options: [dry-run, apply]
         default: dry-run
       apply_mode:
-        description: "apply 模式：try(自动回滚) | no-reboot"
+        description: "apply 模式：try(自动回滚) | staged"
         type: choice
-        options: [try, no-reboot]
+        options: [try, staged]
         default: try
 permissions:
   contents: read
@@ -25,27 +26,35 @@ concurrency:
 jobs:
   apply:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    environment: nodes-prod
     env:
       TS_API_KEY: ${{ secrets.TS_API_KEY }}
       TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+      SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+      OUT_DIR: out
       NODE: ${{ inputs.node }}
       MODE: ${{ inputs.mode }}
       APPLY_MODE: ${{ inputs.apply_mode }}
     steps:
       - uses: actions/checkout@v4
-      - name: install talosctl
+      - name: install tools
         run: |
           set -euo pipefail
           V="$(cat talos/version)"
           curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
           chmod +x /usr/local/bin/talosctl
+          curl -fsSL "https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64" -o /usr/local/bin/sops
+          chmod +x /usr/local/bin/sops
+          curl -fsSL https://tailscale.com/install.sh | sh
       - name: restore talosconfig
         run: |
           set -euo pipefail
-          mkdir -p ~/.talos && printf '%s' "$TALOSCONFIG_B64" | base64 -d > ~/.talos/config && chmod 600 ~/.talos/config
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
       - name: join tailnet (ephemeral)
-        if: ${{ env.TS_API_KEY != '' }}
         run: |
           set -euo pipefail
           curl -fsSL https://tailscale.com/install.sh | sh
@@ -56,8 +65,12 @@ jobs:
           [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
           echo "::add-mask::$KEY"
           sudo tailscale up --authkey="$KEY" --hostname="ci-talosapply-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
-      - name: render
-        run: python3 talos/render.py --from-live --talosconfig ~/.talos/config --out out
+      - name: generate configs
+        run: |
+          set -euo pipefail
+          printf '%s' "$SOPS_AGE_KEY" > /tmp/age.key
+          export SOPS_AGE_KEY_FILE=/tmp/age.key
+          ./scripts/talos-gen-configs.sh
       - name: dry-run / apply
         env:
           TALOSCONFIG: /home/runner/.talos/config
@@ -65,7 +78,7 @@ jobs:
           set -euo pipefail
           mapfile -t NODES < <(python3 -c "import yaml;print('\n'.join(n['name'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if '$NODE' in ('all','$NODE')))")
           for n in "${NODES[@]}"; do
-            ep="$(python3 -c "import yaml;print([x['talos_endpoint'] for x in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if x['name']=='$n'][0])")"
+            ep="$(python3 scripts/talnet-ip.py "$n")"
             echo "== $n ($ep) dry-run =="
             talosctl -e "$ep" -n "$ep" apply-config --dry-run --file "out/$n.yaml"
             if [ "$MODE" = apply ]; then

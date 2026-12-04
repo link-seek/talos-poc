@@ -61,7 +61,7 @@ jobs:
           TALOSCONFIG: /home/runner/.talos/config
         run: |
           set -euo pipefail
-          CP="$(python3 -c "import yaml;print([n['talos_endpoint'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")"
+          CP="$(python3 scripts/talnet-ip.py host-192-168-1-76)"
           PRIVATE_IP="$(python3 -c "import yaml;print([n['address'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")"
           echo "CP=$CP" >> "$GITHUB_ENV"
           echo "PRIVATE_IP=$PRIVATE_IP" >> "$GITHUB_ENV"

@@ -1,9 +1,9 @@
-# Tailscale 扩展；TS_AUTHKEY 由 CI 用 ts-mint 现签注入（不落库）。
+# Tailscale 扩展：authkey 由 CI 从 Secret/SOPS 注入，不落库。
 apiVersion: v1alpha1
 kind: ExtensionServiceConfig
 name: tailscale
 environment:
   - TS_AUTHKEY=${TS_AUTHKEY}
   - TS_HOSTNAME=${TS_HOSTNAME}
-  - TS_AUTH_ONCE=true
+  - TS_AUTH_ONCE=false
   - TS_EXTRA_ARGS=--accept-dns=false

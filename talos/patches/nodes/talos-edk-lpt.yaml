@@ -1,0 +1,28 @@
+# OCI arm64 worker：保留现有节点名；arm64 taint 防止 amd64-only 负载落上来。
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: off
+hostname: talos-edk-lpt
+---
+apiVersion: v1alpha1
+kind: KubeSpanEndpointsConfig
+extraAnnouncedEndpoints:
+  - 168.110.17.207:51820
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  topology.kubernetes.io/region: ap-tokyo-1
+taints:
+  kubernetes.io/arch: arm64:NoSchedule
+nodeIP:
+  validSubnets:
+    - 10.0.0.0/24
+
+---
+machine:
+  certSANs:
+    - 10.0.0.166
+    - 168.110.17.207
+    - 127.0.0.1
+    - 100.64.0.0/10

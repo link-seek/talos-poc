@@ -2,13 +2,13 @@
 
 ## 阶段 1：节点配置进 Git
 
-- 目录：`talos/`（version / schematic / nodes / patches / managed-keys / render.py / verify.py）
+- 目录：`talos/`（version / schematic / nodes / patches / secrets.enc.yaml / patches / 官方 talosctl 链路）
 - 工作流：`talos-verify.yml`（只读漂移）、`talos-apply.yml`（dry-run / try）、`talos-upgrade.yml`（快照 + 串行）
 - 实测：`26 checks`，发现 **4 处真实漂移**（CP `install.image` 仍指旧 schematic；worker 缺 resolvers / `TS_EXTRA_ARGS` / 自身 certSANs）
 
 ## 阶段 2：收敛漂移
 
-- 渲染：`python3 talos/render.py --from-live --out out`（完整配置，不做 patch 活节点）
+- 渲染：`./scripts/talos-gen-configs.sh`（完整配置，不做 patch 活节点）
 - 应用：`talosctl apply-config --mode=no-reboot`（两台）
 - 结果：
 

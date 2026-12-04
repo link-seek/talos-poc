@@ -78,7 +78,7 @@ jobs:
       - name: resolve talos endpoint
         run: |
           set -euo pipefail
-          EP="$(python3 -c "import yaml;print([n['talos_endpoint'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")"
+          EP="$(python3 scripts/talnet-ip.py host-192-168-1-76)"
           echo "TALOS_ENDPOINT=$EP" >> "$GITHUB_ENV"
       - name: run triage
         run: |

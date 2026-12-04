@@ -1,6 +1,6 @@
 # 节点配置声明化：首次 codify 与漂移收敛（2026-11-29）
 
-## 发现的漂移（verify.py 输出）
+## 发现的漂移（当时 verify.py 输出，脚本已删除）
 
 ```
 == host-192-168-1-76 (controlplane): 13 checks, 1 DRIFT
@@ -16,7 +16,7 @@
 ## 收敛方式
 
 ```bash
-python3 talos/render.py --from-live --out out          # 从现网取 base，剔除受管字段后重新打补丁
+./scripts/talos-gen-configs.sh          # 从现网取 base，剔除受管字段后重新打补丁
 talosctl -e <ep> -n <ep> apply-config --file out/<node>.yaml --mode=no-reboot
 ```
 

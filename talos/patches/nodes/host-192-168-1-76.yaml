@@ -1,0 +1,25 @@
+# 华为 CP：保持现有节点名；公网 EIP 是 cluster endpoint，certSANs 覆盖私网/EIP/tailnet CGNAT。
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: off
+hostname: host-192-168-1-76
+---
+apiVersion: v1alpha1
+kind: KubeSpanEndpointsConfig
+extraAnnouncedEndpoints:
+  - 121.37.127.178:51820
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  topology.kubernetes.io/region: cn-north-9
+nodeIP:
+  validSubnets:
+    - 192.168.1.0/24
+---
+machine:
+  certSANs:
+    - 192.168.1.76
+    - 121.37.127.178
+    - 127.0.0.1
+    - 100.64.0.0/10

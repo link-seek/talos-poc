@@ -151,7 +151,7 @@ kubectl -n flux-system annotate gitrepository talos-poc reconcile.fluxcd.io/requ
 - `agent/triage.py`：issue → 只读排障 → 结构化根因（base64 藏在评论里）
 - `agent/propose.py`：triage JSON → 最小 diff → 路径白名单 + 仓内校验 → PR（零集群权限）
 - `apps/kyverno-policy.yaml`：6 条 CEL 策略（privileged/hostNamespace/hostPath/resources/latest/registry）
-- `policy/check_manifests.py`：PR 阶段同规则检查；`talos/check_nodes.py`：节点声明校验
+- `policy/check_manifests.py`：PR 阶段同规则检查；`talos/check_nodes.py`：节点声明校验（纯静态）
 - `policy/k8s/ai-triage-rbac.yaml`：只读 SA（手工 apply，不进 Flux）
 - CI：`ai-triage`（label `ai-triage`）、`ai-propose`（label `ai-propose`）、`ai-eval`、`policy-check`
 
@@ -188,4 +188,4 @@ CI：`talos-verify`（漂移）、`talos-apply`（dry-run/try）、`talos-upgrad
 | agent | `machine.type: worker` | `talos-nh6-3nd` |
 
 Talos 是整机 OS：同一镜像，角色由 machine config 决定（`talos/nodes.yaml` 的 `role`），不是"在已有系统上装 agent"。
-K8s 侧的 role label / taint 由 `KubeNodeConfig` 声明（`talos/render.py` 后处理 + `managed-keys.yaml` 校验）。
+K8s 侧的 role label / taint 由 `KubeNodeConfig` 声明（`talos/patches/nodes/*.yaml`，`talos-verify` 用官方 dry-run 校验）。

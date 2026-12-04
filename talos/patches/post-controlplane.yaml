@@ -1,0 +1,8 @@
+# gen config 生成的 KubeNodeConfig 自带 CP NoSchedule taint；单 CP POC 要允许 Omnara 调度上来。
+# 用官方 `talosctl machineconfig patch` 做 key-level delete（$patch: delete 不能在 gen 阶段用，
+# 因为那时该 key 还没生成）。
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+taints:
+  node-role.kubernetes.io/control-plane:
+    $patch: delete

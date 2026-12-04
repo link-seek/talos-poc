@@ -1,0 +1,28 @@
+# OCI arm64 worker：同上。
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: off
+hostname: talos-dxp-hrb
+---
+apiVersion: v1alpha1
+kind: KubeSpanEndpointsConfig
+extraAnnouncedEndpoints:
+  - 168.110.31.221:51820
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  topology.kubernetes.io/region: ap-tokyo-1
+taints:
+  kubernetes.io/arch: arm64:NoSchedule
+nodeIP:
+  validSubnets:
+    - 10.0.0.0/24
+
+---
+machine:
+  certSANs:
+    - 10.0.0.68
+    - 168.110.31.221
+    - 127.0.0.1
+    - 100.64.0.0/10
