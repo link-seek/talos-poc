@@ -17,8 +17,11 @@ endpoints:
 apiVersion: v1alpha1
 kind: RegistryMirrorConfig
 name: ghcr.io
+# Flux 控制器只从 SWR 拉；daocloud 对 ghcr 限速到 ~10KB/s，重建会卡死。
+# SWR 镜像在 fluxcd 命名空间，仓库路径与 ghcr 一致（fluxcd/<name>）。
 endpoints:
-  - url: https://ghcr.m.daocloud.io
+  - url: https://swr.cn-north-9.myhuaweicloud.com
+skipFallback: true
 ---
 apiVersion: v1alpha1
 kind: RegistryMirrorConfig
