@@ -27,3 +27,19 @@
 - `kubectl get nodes` 4/4 Ready
 - `apply-config --dry-run` 四台 `No changes`
 - `https://omnara.xieyucheng.top/healthz` 通
+
+## 已知坑位（2026-12-04 实操）
+
+- **ghcr.io 镜像源**：daocloud 对 ghcr 限速约 10KB/s，Flux 250MB 会卡数小时。
+  已改 `swr.cn-north-9.myhuaweicloud.com`：Flux 镜像在 `fluxcd/`，Kyverno 在 `kyverno/`，
+  路径与 ghcr 一致，`skipFallback: true`。
+- **Talos API 的 `-n` 不要填 EIP/tailnet IP**：华为 VPC 不支持 EIP hairpin，apid 会自拨
+  EIP 超时。`-e` 用 tailnet IP，`-n` 用 CP 私网 `192.168.1.76`。
+- **bootstrap 后 controller-manager 首次拉镜像可能 10-15 分钟**；`talosctl health` 要等
+  20m。节点一直不注册时先看 controller-manager 镜像/CSR，不要急着重置。
+- **ingress-nginx NodePort 固定 `31724`(https)/`31723`(http)**：Cloudflare tunnel 的
+  origin 写死 `https://192.168.1.76:31724`，重建后不要让它随机分配。
+- **Omnara SOPS Secret 必须有 `metadata.name/namespace`**；`swr-pull` 要用当前
+  `SWR_LOGIN_USER/PASS` 生成，旧凭证会导致 SWR token 401。
+- **tailnet 旧设备**：同名旧设备会以 offline 留在 tailnet；`talnet-ip.py`/`talnet-targets.py`
+  已优先 online/新设备，必要时可按 hostname + offline 清理。
