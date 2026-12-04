@@ -13,22 +13,26 @@ import yaml
 def main() -> int:
     status_path = sys.argv[1] if len(sys.argv) > 1 else "/tmp/ts.json"
     ts = json.load(open(status_path))
-    names = {ts.get("Self", {}).get("HostName", "")}
-    names |= {p.get("HostName", "") for p in (ts.get("Peer") or {}).values()}
-    by_name = {}
-    for p in (ts.get("Peer") or {}).values():
-        ips = [a for a in (p.get("TailscaleIPs") or []) if ":" not in a]
-        if ips:
-            by_name[p.get("HostName")] = ips[0]
+    peers = list((ts.get("Peer") or {}).values())
     self_node = ts.get("Self") or {}
-    self_ips = [a for a in (self_node.get("TailscaleIPs") or []) if ":" not in a]
-    if self_ips and self_node.get("HostName"):
-        by_name[self_node["HostName"]] = self_ips[0]
+    if self_node:
+        peers.append(self_node)
+
+    def pick(host: str):
+        # 同一 hostname 可能同时有旧设备（offline）和新设备（-1 后缀/online）。
+        cands = [p for p in peers
+                 if p.get("HostName") == host or str(p.get("HostName", "")).startswith(host + "-")]
+        cands.sort(key=lambda p: (bool(p.get("Online")), str(p.get("HostName", "")).count("-")), reverse=True)
+        for p in cands:
+            ips = [a for a in (p.get("TailscaleIPs") or []) if ":" not in a]
+            if ips:
+                return ips[0]
+        return None
 
     nodes = yaml.safe_load(open("talos/nodes.yaml"))["nodes"]
     missing = []
     for n in nodes:
-        ip = by_name.get(n["tailscale_hostname"])
+        ip = pick(n["tailscale_hostname"])
         if not ip:
             missing.append(n["tailscale_hostname"])
             continue
