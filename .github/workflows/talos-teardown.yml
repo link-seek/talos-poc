@@ -89,15 +89,19 @@ jobs:
         run: |
           set -euo pipefail
           # 重启后 tailnet 回归不代表 staged 已生效；用新 talosconfig 直接验。
+          # 注意 -n 必须用私网地址：-n 填 tailnet/公网 IP 会让 apid 再自拨该地址，
+          # 华为 VPC 不支持 hairpin，表现为 i/o timeout。
+          verified=false
           for i in $(seq 1 40); do
             sleep 15
             CP="$(python3 scripts/talnet-ip.py host-192-168-1-76 2>/dev/null || echo '')"
-            [ -n "$CP" ] || { echo "wait cp tailnet"; continue; }
-            if talosctl --talosconfig out/talosconfig -e "$CP" -n "$CP" get machineconfig >/dev/null 2>&1; then
-              echo "new config active on CP ($CP)"; break
+            [ -n "$CP" ] || { echo "wait $i: cp tailnet not resolved"; continue; }
+            if talosctl --talosconfig out/talosconfig -e "$CP" -n 192.168.1.76 get machineconfig >/dev/null 2>&1; then
+              echo "new config active on CP (endpoint $CP, node 192.168.1.76)"; verified=true; break
             fi
-            echo "wait $i: new config not active yet"
+            echo "wait $i: new config not active yet (endpoint $CP)"
           done
+          [ "$verified" = true ] || { echo "FAIL: staged config not verified after 10m"; exit 1; }
       - name: summary
         run: |
           {
