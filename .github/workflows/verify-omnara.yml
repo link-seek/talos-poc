@@ -76,8 +76,13 @@ jobs:
             echo "## events"
             kubectl -n omnara get events --sort-by=.lastTimestamp | tail -12 || true
             echo
-            echo "## health"
+            echo "## health (tailnet NodePort, informational)"
             curl -ksS --resolve "omnara.192.168.1.76.nip.io:31724:${CP_EP}" \
-              -o /dev/null -w 'healthz=%{http_code}\n' https://omnara.192.168.1.76.nip.io:31724/healthz || true
+              -o /dev/null -w 'nodeport-healthz=%{http_code}\n' https://omnara.192.168.1.76.nip.io:31724/healthz || true
           } | tee /tmp/report.txt
           cat /tmp/report.txt >> "$GITHUB_STEP_SUMMARY"
+
+          # 真实用户入口必须 200；NodePort/tailnet 只做参考（kube-proxy 可能不监听 tailscale0）。
+          PUBLIC_CODE="$(curl -sS -o /dev/null -m 30 -w '%{http_code}' https://omnara.xieyucheng.top/healthz || true)"
+          echo "public-healthz=$PUBLIC_CODE" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$PUBLIC_CODE" = "200" ] || { echo "FAIL: public healthz is $PUBLIC_CODE"; exit 1; }
