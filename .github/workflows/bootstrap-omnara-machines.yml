@@ -53,7 +53,7 @@ jobs:
           mkdir -p ~/.talos
           printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
           chmod 600 "$TALOSCONFIG"
-          CP_EP="$(python3 -c "import yaml;print([n['talos_endpoint'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")"
+          CP_EP="$(python3 scripts/talnet-ip.py host-192-168-1-76)"
           CP_IP="$(python3 -c "import yaml;print([n['address'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")"
           echo "CP_IP=$CP_IP" >> "$GITHUB_ENV"
           talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/admin.kubeconfig

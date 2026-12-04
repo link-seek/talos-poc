@@ -5,34 +5,34 @@ nodes:
   arch: amd64
   address: 192.168.1.76
   public_ip: 121.37.127.178
-  talos_endpoint: 100.123.248.30
   install_disk: /dev/vda
   tailscale_hostname: talos-poc-cp
   node_cidr: 192.168.1.0/24
+  cluster_endpoint: https://192.168.1.76:6443
 - name: talos-nh6-3nd
   role: worker
   arch: amd64
   address: 10.0.0.248
   public_ip: 129.203.168.107
-  talos_endpoint: 100.99.14.109
   install_disk: /dev/sda
   tailscale_hostname: talos-poc-worker
   node_cidr: 10.0.0.0/24
+  cluster_endpoint: https://121.37.127.178:6443
 - name: talos-edk-lpt
   role: worker
   arch: arm64
   address: 10.0.0.166
   public_ip: 168.110.17.207
-  talos_endpoint: 100.74.230.25
   install_disk: /dev/sda
   tailscale_hostname: talos-edk-lpt
   node_cidr: 10.0.0.0/24
+  cluster_endpoint: https://121.37.127.178:6443
 - name: talos-dxp-hrb
   role: worker
   arch: arm64
   address: 10.0.0.68
   public_ip: 168.110.31.221
-  talos_endpoint: 100.80.60.101
   install_disk: /dev/sda
   tailscale_hostname: talos-dxp-hrb
   node_cidr: 10.0.0.0/24
+  cluster_endpoint: https://121.37.127.178:6443

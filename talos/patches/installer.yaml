@@ -1,0 +1,5 @@
+# 重装语义：显式 wipe，避免未来 reinstall 时保留旧盘数据。
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+provisioning:
+  wipe: true

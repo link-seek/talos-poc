@@ -85,7 +85,7 @@ jobs:
           TALOSCONFIG: /home/runner/.talos/config
         run: |
           set -euo pipefail
-          read -r EP ROLE <<<"$(python3 -c "import yaml;n=[x for x in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if x['name']=='$NODE'][0];print(n['talos_endpoint'],n['role'])")"
+          EP="$(python3 scripts/talnet-ip.py "$NODE")"; ROLE="$(python3 -c "import yaml;print([x['role'] for x in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if x['name']=='$NODE'][0])")"
           IMG="${IMAGE:-}"
           if [ -z "$IMG" ]; then
             IMG="factory.talos.dev/metal-installer/$(cat talos/schematic-id):$(cat talos/version)"

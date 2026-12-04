@@ -1,0 +1,28 @@
+# OCI amd64 worker：保留现有节点名，KubeSpan 只宣告自己的 EIP。
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: off
+hostname: talos-nh6-3nd
+---
+apiVersion: v1alpha1
+kind: KubeSpanEndpointsConfig
+extraAnnouncedEndpoints:
+  - 129.203.168.107:51820
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  topology.kubernetes.io/region: ap-tokyo-1
+taints:
+  dedicated: egress:NoSchedule
+nodeIP:
+  validSubnets:
+    - 10.0.0.0/24
+
+---
+machine:
+  certSANs:
+    - 10.0.0.248
+    - 129.203.168.107
+    - 127.0.0.1
+    - 100.64.0.0/10

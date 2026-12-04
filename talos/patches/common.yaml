@@ -6,3 +6,22 @@ nameservers:
 hostDNS:
   enabled: true
   forwardKubeDNSToHost: true
+---
+# 现网已在用的国内镜像；重建时 ghcr/docker 也要走镜像，否则 Flux/flannel 拉不动。
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: registry.k8s.io
+endpoints:
+  - url: https://k8s.m.daocloud.io
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: ghcr.io
+endpoints:
+  - url: https://ghcr.m.daocloud.io
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: docker.io
+endpoints:
+  - url: https://docker.m.daocloud.io

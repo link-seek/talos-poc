@@ -28,7 +28,7 @@ talosctl -n <node> reset --graceful
 # 2) 用快照引导 etcd
 talosctl -n <node> bootstrap --recover-from /path/to/etcd-<ts>.db
 # 3) 重建其余控制面/工作节点（machine config 来自 Git）
-python3 talos/render.py --from-live --out out   # 或 --base（secrets）
+SOPS_AGE_KEY_FILE=/path/to/age.key ./scripts/talos-gen-configs.sh
 talosctl -n <node> apply-config --file out/<node>.yaml
 ```
 
@@ -55,7 +55,7 @@ poc-demo
 ## 从零重建清单
 
 1. `terraform apply`（VPC/SG/EIP/实例）
-2. `python3 talos/render.py --base`（secrets 来自 GitHub Secret）
+2. `./scripts/talos-gen-configs.sh`（secrets 从 SOPS 解密）
 3. `talosctl apply-config --insecure`（maintenance）+ `talosctl bootstrap`
 4. Flux 从 SWR 拉 `talos-poc-manifests`（`clusters/poc`）
-5. `talos/verify.py` 零漂移 + `kubectl get nodes` 2/2 Ready
+5. `talos-verify` 零漂移 + `kubectl get nodes` 4/4 Ready

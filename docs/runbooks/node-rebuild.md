@@ -8,11 +8,11 @@
 - `TS_API_KEY`（或从 `link-seek/infra` 的 `ts-mint` 签一次性 key）
 - 华为 SG 管理权限（`vpc:securityGroupRules:create`）
 
-## 1. 改声明 + 渲染
+## 1. 改声明 + 生成配置
 
 ```bash
-# 先改 talos/nodes.yaml 里该节点的 public_ip / node_cidr
-python3 talos/render.py --from-live --out out      # 或 --base（base 来自 CI Secret）
+# 先改 talos/nodes.yaml 里该节点的 public_ip / node_cidr / cluster_endpoint
+SOPS_AGE_KEY_FILE=/path/to/age.key ./scripts/talos-gen-configs.sh
 ```
 
 ## 2. 安装 Talos
@@ -33,7 +33,7 @@ scripts/retag-tailnet.sh talos-poc-worker
 ## 4. 验证
 
 ```bash
-python3 talos/verify.py --talosconfig ~/.talos/config   # 0 drift
+talosctl -e <tailnet-ip> -n <tailnet-ip> apply-config --dry-run --file out/<node>.yaml  # No changes
 kubectl get nodes -o wide                               # 2/2 Ready
 talosctl -e <CP> -n <CP> get kubespanpeerstatuses       # up
 ```

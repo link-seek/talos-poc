@@ -34,7 +34,7 @@
 
 ## 上下文
 
-- 节点声明：`talos/nodes.yaml`（name/role/address/public_ip/talos_endpoint/install_disk/tailscale_hostname/node_cidr）
+- 节点声明：`talos/nodes.yaml`（name/role/address/public_ip/install_disk/tailscale_hostname/node_cidr/cluster_endpoint）
 - 补丁：`talos/patches/{common,kubespan-l0,kubespan-l1,extension-tailscale,controlplane}.yaml`
 - 应用：`apps/*.yaml`，由 Flux 从 SWR OCI 制品同步
 - 策略：`policy/kyverno/policies.yaml` 与 `policy/check_manifests.py`

@@ -42,7 +42,7 @@
 
 ## 管理通道
 
-节点已入 tailnet（`tag:oci`），`talos/nodes.yaml` 的 `talos_endpoint` 用 tailnet IP
+节点已入 tailnet（`tag:oci`），tailnet IP 由 CI 用 `scripts/talnet-ip.py` 现查，不写进 nodes.yaml
 （`100.74.230.25` / `100.80.60.101`），CI（`talos-verify` / `talos-apply` / `talos-upgrade`）
 即可直连 50000，不再依赖公网 50000。
 
@@ -65,6 +65,4 @@ talosctl -e 127.0.0.1 -n 10.0.0.166 get machineconfig -o yaml
 
 - `talos/nodes.yaml`：节点声明（含 `arch`）
 - `talos/patches/kubenode-arm-worker.yaml`：arm64 taint + region label
-- `talos/verify.py`：按 `role` + `arch` 加载 KubeNodeConfig 角色补丁（否则会误报漂移）
-- `.github/workflows/render-arm-worker-configs.yml`：新节点配置渲染（每台独立 key / HostnameConfig / KubeSpan 端点）
 - `.github/workflows/build-talos-oci-image.yml`：factory 镜像构建
