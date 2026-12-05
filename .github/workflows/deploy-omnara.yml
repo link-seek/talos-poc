@@ -114,13 +114,12 @@ jobs:
               echo "== exception crd scope =="; kubectl get crd 2>&1 | grep -i exception || true
               ;;
             lhx)
-              kubectl -n longhorn-system apply -f apps/storage/longhorn-policyexception.yaml 2>&1 || true
-              echo "== kyverno args =="; kubectl -n kyverno get deploy 2>/dev/null | sed -n "1,5p" || true; kubectl -n kyverno get deploy -o yaml 2>/dev/null | grep -iE "enablePolicyException|exceptionNamespace" || echo "no-polexc-flag"
-              echo "== reapply longhorn =="; kubectl apply -f https://raw.githubusercontent.com/longhorn/longhorn/v1.13.0/deploy/longhorn.yaml 2>&1 | tail -6 || true
-              sleep 25
+              echo "== enable kyverno =="; bash apps/storage/enable-kyverno-polexc.sh 2>&1 | tail -25 || true
+              echo "== apply exception =="; kubectl -n longhorn-system apply -f apps/storage/longhorn-policyexception.yaml 2>&1 || true
+              echo "== reapply longhorn =="; kubectl apply -f https://raw.githubusercontent.com/longhorn/longhorn/v1.13.0/deploy/longhorn.yaml 2>&1 | tail -12 || true
+              sleep 35
               echo "== lh ds =="; kubectl -n longhorn-system get ds 2>&1 || true
-              echo "== lh pods =="; kubectl -n longhorn-system get pods 2>&1 | sed -n "1,25p" || true
-              echo "== exception =="; kubectl -n longhorn-system get policyexceptions.policies.kyverno.io 2>&1 || true
+              echo "== lh pods =="; kubectl -n longhorn-system get pods 2>&1 | sed -n "1,30p" || true
               ;;
             longhorn)
               LHV="$(curl -s https://api.github.com/repos/longhorn/longhorn/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name","v1.8.1"))')"
