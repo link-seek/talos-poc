@@ -138,6 +138,13 @@ jobs:
           CPE="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           talosctl -n "$CPE" -e "$CPE" get disks 2>&1 | sed -n '1,30p' || true
           talosctl -n "$CPE" -e "$CPE" get volumestatus 2>&1 | sed -n '1,15p' || true
+          echo 'carve-vdb'
+          CPE="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          printf 'apiVersion: v1alpha1\nkind: UserVolumeConfig\nname: seaweedfs\nprovisioning:\n  diskSelector:\n    match: "!system_disk"\n  minSize: 380GB\n  maxSize: 500GB\n' > /tmp/uv.yaml
+          talosctl -n "$CPE" -e "$CPE" patch mc --patch @/tmp/uv.yaml --mode=no-reboot 2>&1 | tail -25 || true
+          sleep 6
+          talosctl -n "$CPE" -e "$CPE" get volumestatus 2>&1 | grep -iE 'seaweed|error|ENOSPC|no matching' || true
+          talosctl -n "$CPE" -e "$CPE" get mountstatus 2>&1 | grep -iE 'seaweed|/var/mnt' || true
           kubectl -n omnara wait --for=condition=complete job/rustfs-init --timeout=600s
           kubectl -n omnara wait --for=condition=complete job/migrate --timeout=900s
           for d in postgres redis rustfs api worker maintenance web cloudflared; do
@@ -196,7 +203,7 @@ jobs:
           for n in host-192-168-1-76 talos-nh6-3nd talos-dxp-hrb talos-edk-lpt; do
             ep=$(python3 talos/scripts/talnet-ip.py "$n" 2>/dev/null || true)
             echo "== $n ep=$ep =="
-            [ -z "$ep" ] && continue
+            if [ -z "$ep" ]; then continue; fi
             echo '--disks--'; talosctl -n "$ep" -e "$ep" get disks 2>&1 | sed -n '1,12p'
             echo '--extensions--'; (talosctl -n "$ep" -e "$ep" get extensions 2>&1 || talosctl -n "$ep" -e "$ep" get systemextensions 2>&1) | sed -n '1,30p'
             echo '--volumes--'; talosctl -n "$ep" -e "$ep" get volumestatus 2>&1 | sed -n '1,10p'
