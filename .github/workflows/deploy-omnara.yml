@@ -14,7 +14,7 @@ on:
       stage:
         description: "ops stage"
         type: choice
-        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx, lhcheck]
+        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx, lhcheck, lhfinish]
         default: none
       node:
         description: "node for upgrade"
@@ -121,6 +121,17 @@ jobs:
               echo "== ds =="; kubectl -n longhorn-system get ds 2>&1
               echo "== pods =="; kubectl -n longhorn-system get pods -o wide 2>&1 | sed -n "1,30p"
               echo "== sc =="; kubectl get sc 2>&1
+              ;;
+            lhfinish)
+              kubectl label ns longhorn-system pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/warn=privileged pod-security.kubernetes.io/audit=privileged --overwrite >/dev/null 2>&1 || true
+              kubectl apply -f https://raw.githubusercontent.com/longhorn/longhorn/v1.13.0/deploy/longhorn.yaml >/dev/null 2>&1 || true
+              sleep 150
+              echo "LH:label|$(kubectl get ns longhorn-system -o go-template='{{index .metadata.labels \"pod-security.kubernetes.io/enforce\"}}' 2>&1)"
+              echo "LH:ds|$(kubectl -n longhorn-system get ds longhorn-manager --no-headers 2>&1 | tr '\n' ';')"
+              echo "LH:mgr|$(kubectl -n longhorn-system get pods -l app=longhorn-manager -o wide --no-headers 2>&1 | tr '\n' ';')"
+              echo "LH:dd|$(kubectl -n longhorn-system get deploy longhorn-driver-deployer --no-headers 2>&1 | tr '\n' ';')"
+              echo "LH:sc|$(kubectl get sc --no-headers 2>&1 | tr '\n' ';')"
+              echo "LH:fce|$(kubectl -n longhorn-system get events --field-selector reason=FailedCreate --sort-by=.lastTimestamp 2>&1 | tail -1)"
               ;;
             longhorn)
               LHV="$(curl -s https://api.github.com/repos/longhorn/longhorn/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name","v1.8.1"))')"
