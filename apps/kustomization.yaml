@@ -3,5 +3,4 @@ kind: Kustomization
 resources:
   - kyverno-policy.yaml
   - demo
-  - omnara-machines
   - omnara

@@ -169,7 +169,7 @@ kubectl -n flux-system annotate gitrepository talos-poc reconcile.fluxcd.io/requ
 talos/            节点层：版本 / schematic / nodes.yaml / patch / SOPS secrets
 talos/scripts/    Talos CLI：gen-configs / talnet-* / node_stats / 运维脚本
 clusters/poc/     Flux 交付层：OCIRepository(SWR) + 各 Kustomization
-apps/             业务工作负载（omnara / omnara-machines / demo）
+apps/             业务工作负载（omnara / demo）
 addons/           集群插件（ingress-nginx / kyverno / metrics-server / flannel-mtu）
 agent/            AI triage agent（代码 / prompts / schema / tests）
 policy/           清单检查、RBAC、Kyverno 正反例
