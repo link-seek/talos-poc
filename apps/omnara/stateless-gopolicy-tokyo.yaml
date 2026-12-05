@@ -9,6 +9,8 @@ spec:
   template:
     metadata: {labels: {app: go-policy-talos-tokyo}}
     spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
       imagePullSecrets: [{name: swr-pull}]
       nodeName: host-192-168-1-76
       containers:
