@@ -108,10 +108,10 @@ jobs:
               kubectl get nodes -o wide
               ;;
             kdiag)
-              echo "== disallow-privileged yaml =="; kubectl get validatingpolicies.kyverno.io disallow-privileged -o yaml 2>&1 | sed -n "1,90p" || true
-              echo "== matchConstraints others =="; for p in disallow-host-namespaces disallow-host-path disallow-latest-tag require-resources restrict-image-registries; do echo "-- $p"; kubectl get validatingpolicies.kyverno.io $p -o jsonpath="{.spec.matchConstraints}{\"\n\"}" 2>&1; done
-              echo "== exception crds =="; kubectl get crd 2>&1 | grep -i exception || true
-              echo "== existing exceptions =="; kubectl get policyexceptions -A 2>&1 | sed -n "1,15p" || true
+              echo "== apires =="; kubectl api-resources 2>&1 | grep -iE "ValidatingPolicy|PolicyException" || true
+              echo "== vpol-av =="; kubectl get validatingpolicies -o custom-columns=NAME:.metadata.name,APIV:.apiVersion 2>&1 | sed -n "1,15p" || true
+              echo "== disallow-privileged =="; kubectl get validatingpolicies disallow-privileged -o yaml 2>&1 | sed -n "1,70p" || true
+              echo "== exception crd scope =="; kubectl get crd 2>&1 | grep -i exception || true
               ;;
             longhorn)
               LHV="$(curl -s https://api.github.com/repos/longhorn/longhorn/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name","v1.8.1"))')"
