@@ -55,7 +55,7 @@ jobs:
           printf '%s' "$SOPS_AGE_KEY" > /tmp/age.key
           chmod 600 /tmp/age.key
           export SOPS_AGE_KEY_FILE=/tmp/age.key
-          ./scripts/talos-gen-configs.sh
+          ./talos/scripts/gen-configs.sh
       - name: validate all
         run: |
           set -euo pipefail
@@ -74,7 +74,7 @@ jobs:
                   print(f"peer {h} online={p.get('Online')} ip={ips[0]} lastSeen={p.get('LastSeen', '')}")
           PY
           for n in host-192-168-1-76 talos-nh6-3nd talos-edk-lpt talos-dxp-hrb; do
-            ip="$(python3 scripts/talnet-ip.py "$n")" || { echo "FAIL: $n not resolvable on tailnet"; exit 1; }
+            ip="$(python3 talos/scripts/talnet-ip.py "$n")" || { echo "FAIL: $n not resolvable on tailnet"; exit 1; }
             echo "$n -> $ip"
           done
       - name: bootstrap controlplane
@@ -82,7 +82,7 @@ jobs:
           set -euo pipefail
           # -e 用 tailnet IP 进 apid；-n 必须用 CP 私网地址，避免 apid 自拨公网/Tailnet IP
           # （华为 VPC 不支持 hairpin，-n 填 EIP 会 i/o timeout）。
-          CP="$(python3 scripts/talnet-ip.py host-192-168-1-76)"
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           talosctl --talosconfig out/talosconfig config endpoint "$CP"
           talosctl --talosconfig out/talosconfig config node 192.168.1.76
           # 幂等：teardown 后 bootstrap 只做一次；重跑/补跑时 etcd 已有成员就跳过。
@@ -96,7 +96,7 @@ jobs:
       - name: wait workers join
         run: |
           set -euo pipefail
-          CP="$(python3 scripts/talnet-ip.py host-192-168-1-76)"
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           for i in $(seq 1 40); do
             sleep 15
             if talosctl --talosconfig out/talosconfig -e "$CP" -n 192.168.1.76 health --wait-timeout 2m; then echo "health ok"; break; fi
@@ -106,7 +106,7 @@ jobs:
         env: {KUBECONFIG: /tmp/admin.kubeconfig}
         run: |
           set -euo pipefail
-          CP="$(python3 scripts/talnet-ip.py host-192-168-1-76)"
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           talosctl --talosconfig out/talosconfig -e "$CP" -n 192.168.1.76 kubeconfig /tmp/admin.kubeconfig
           # kubeconfig 里是 CP 私网 192.168.1.76:6443，runner 不可达；改指 tailnet IP，
           # 证书仍按 192.168.1.76 校验（该地址在 certSANs 里）。

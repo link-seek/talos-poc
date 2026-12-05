@@ -8,7 +8,7 @@
 
 ## 阶段 2：收敛漂移
 
-- 渲染：`./scripts/talos-gen-configs.sh`（完整配置，不做 patch 活节点）
+- 渲染：`./talos/scripts/gen-configs.sh`（完整配置，不做 patch 活节点）
 - 应用：`talosctl apply-config --mode=no-reboot`（两台）
 - 结果：
 
@@ -83,7 +83,7 @@ recovered namespaces: default / flux-system / kube-system / poc-demo
 | CP node IP 绑定 tailnet | `KubeNodeConfig.nodeIP.validSubnets: 192.168.1.0/24`，节点地址回到私网 |
 | Terraform plan 噪声 | 华为/OCI 均 **0 add / 0 change / 0 destroy** |
 | Flannel MTU | `addons/flannel-mtu` 走 Flux 纳管（Talos 无 MTU 字段） |
-| OCI IP 变化 | `scripts/sync-oci-endpoint.sh`（dry-run 实测通过） |
-| 节点重建 | `scripts/retag-tailnet.sh`（实测触发 infra 工作流 success）+ `docs/runbooks/node-rebuild.md` |
+| OCI IP 变化 | `talos/scripts/sync-oci-endpoint.sh`（dry-run 实测通过） |
+| 节点重建 | `talos/scripts/retag-tailnet.sh`（实测触发 infra 工作流 success）+ `docs/runbooks/node-rebuild.md` |
 | 限制清单 | `docs/known-limitations.md` |
 | server/agent | README 增加对照表 |

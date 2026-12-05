@@ -9,9 +9,9 @@
 * 内存：`talosctl memory`（TOTAL/USED/AVAILABLE，单位 MB）。
 
 用法：
-    python3 scripts/node_stats.py --node all
-    python3 scripts/node_stats.py --node talos-nh6-3nd --interval 30
-    python3 scripts/node_stats.py --json --node all
+    python3 talos/scripts/node_stats.py --node all
+    python3 talos/scripts/node_stats.py --node talos-nh6-3nd --interval 30
+    python3 talos/scripts/node_stats.py --json --node all
 """
 from __future__ import annotations
 

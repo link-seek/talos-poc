@@ -3,10 +3,10 @@ name: talos-config-check
 # 目的：保证 PR/分支上配置生成链（SOPS -> gen secrets -> gen config -> validate）是通的。
 on:
   pull_request:
-    paths: ["talos/**", "scripts/talos-gen-configs.sh", ".sops.yaml"]
+    paths: ["talos/**", ".sops.yaml"]
   push:
     branches: [main]
-    paths: ["talos/**", "scripts/talos-gen-configs.sh", ".sops.yaml"]
+    paths: ["talos/**", ".sops.yaml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
           [ -n "${SOPS_AGE_KEY:-}" ] || { echo "FAIL: 缺 SOPS_AGE_KEY"; exit 1; }
           printf '%s' "$SOPS_AGE_KEY" > /tmp/age.key
           export SOPS_AGE_KEY_FILE=/tmp/age.key
-          ./scripts/talos-gen-configs.sh
+          ./talos/scripts/gen-configs.sh
       - name: summary
         run: |
           set -euo pipefail

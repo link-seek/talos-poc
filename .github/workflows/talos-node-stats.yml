@@ -62,7 +62,7 @@ jobs:
       - name: collect CPU / memory
         run: |
           set -euo pipefail
-          python3 scripts/node_stats.py --node "$NODE" --interval "$INTERVAL" | tee /tmp/stats.md
+          python3 talos/scripts/node_stats.py --node "$NODE" --interval "$INTERVAL" | tee /tmp/stats.md
           {
             echo "## Talos 节点资源用量（\`$NODE\`，采样 ${INTERVAL}s）"
             echo

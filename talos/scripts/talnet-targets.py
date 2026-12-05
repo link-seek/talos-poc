@@ -2,7 +2,7 @@
 """把 tailnet 设备名映射成 IP，输出 nodes.yaml 里每台节点的可达地址（TSV: name<TAB>ip）。
 
 重建后 tailnet IP 会变，所以 CI 里不要用写死的 IP；统一用 Tailscale API/status 现查。
-用法：python3 scripts/talnet-targets.py /tmp/ts.json > /tmp/targets.tsv
+用法：python3 talos/scripts/talnet-targets.py /tmp/ts.json > /tmp/targets.tsv
 """
 import json
 import sys

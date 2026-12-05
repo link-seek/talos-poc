@@ -3,7 +3,7 @@
 
 拆建会重建 tailnet 设备，IP 不是稳定事实，所以不要把它写进 Git。
 旧设备可能还挂着同名（新设备会带 -1 后缀），这里优先取 online 的那台。
-用法：python3 scripts/talnet-ip.py <node-name>
+用法：python3 talos/scripts/talnet-ip.py <node-name>
 """
 import json
 import subprocess

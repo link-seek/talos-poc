@@ -8,8 +8,8 @@
 | ARM worker | ✅ 已加固 | 镜像含 tailscale 扩展、每台独立 key、KubeSpan 端点按节点；当前 `arm64:NoSchedule` 当容量储备 |
 | Talos CI | ✅ 已配 | `TS_API_KEY`/`TALOSCONFIG_B64` 已配；`render --base` 仍需 base config secret |
 | Flannel MTU | ✅ 已纳管 | `addons/flannel-mtu` 由 Flux 管 `kube-flannel-cfg`（MTU=1200），Talos 重建后自动纠偏 |
-| OCI 公网 IP | ✅ 已验证 | 实例重建后 IP 变：`scripts/sync-oci-endpoint.sh` 同步 SG + KubeSpan 端点 |
-| tailnet 重打 tag | ✅ 已验证 | `scripts/retag-tailnet.sh`（调用 infra 仓的 `ts-acl-apply`） |
+| OCI 公网 IP | ✅ 已验证 | 实例重建后 IP 变：`talos/scripts/sync-oci-endpoint.sh` 同步 SG + KubeSpan 端点 |
+| tailnet 重打 tag | ✅ 已验证 | `talos/scripts/retag-tailnet.sh`（调用 infra 仓的 `ts-acl-apply`） |
 | Kyverno reports | ✅ 已稳定 | 网络/DNS 故障修复后 0 重启；如再抖可缩容该 controller |
 | 单节点调度 | ✅ 已声明 | `KubeNodeConfig.taints: {}`，不再依赖手工 `kubectl taint` |
 | CP node IP | ✅ 已声明 | `KubeNodeConfig.nodeIP.validSubnets: 192.168.1.0/24`，不再依赖 tailnet 地址 |

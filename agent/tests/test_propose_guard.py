@@ -44,7 +44,7 @@ class ProposeGuardTest(unittest.TestCase):
         self.assertEqual(propose.diff_paths(propose.extract_diff(DIFF)), ["talos/nodes.yaml"])
 
     def test_path_allowlist(self):
-        propose.check_paths(["talos/nodes.yaml", "apps/demo.yaml", "policy/check_manifests.py"])
+        propose.check_paths(["talos/nodes.yaml", "apps/demo/demo.yaml", "policy/check_manifests.py"])
 
     def test_reject_workflow(self):
         with self.assertRaises(propose.ProposeError):

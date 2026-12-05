@@ -52,12 +52,12 @@ jobs:
           set -euo pipefail
           printf '%s' "$SOPS_AGE_KEY" > /tmp/age.key
           export SOPS_AGE_KEY_FILE=/tmp/age.key
-          ./scripts/talos-gen-configs.sh
+          ./talos/scripts/gen-configs.sh
       - name: dry-run drift check
         run: |
           set -euo pipefail
           tailscale status --json > /tmp/ts.json
-          python3 scripts/talnet-targets.py /tmp/ts.json > /tmp/targets.tsv
+          python3 talos/scripts/talnet-targets.py /tmp/ts.json > /tmp/targets.tsv
           fail=0
           while IFS=$'\t' read -r n ep; do
             echo "== $n ($ep) =="
@@ -72,5 +72,5 @@ jobs:
       - name: health
         run: |
           set -euo pipefail
-          CP="$(python3 scripts/talnet-ip.py host-192-168-1-76)"
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           talosctl -e "$CP" -n "$CP" health --wait-timeout 5m
