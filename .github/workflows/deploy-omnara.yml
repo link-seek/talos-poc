@@ -107,6 +107,17 @@ jobs:
         run: |
           set -euo pipefail
           # Job 的 pod 模板不可变：先删已完成的一次性 Job 再重建（rustfs-init/migrate 都幂等）
+          echo 'cleanup-handrolled-storage'
+          kubectl -n omnara delete pod lp-smoke-pod lp-smoke-pod2 --ignore-not-found --force --grace-period=0 2>/dev/null || true
+          kubectl -n omnara delete pvc lp-smoke lp-smoke2 --ignore-not-found 2>/dev/null || true
+          kubectl delete pv pv-omnara-demo --ignore-not-found 2>/dev/null || true
+          kubectl -n local-path-storage delete deploy local-path-provisioner --ignore-not-found 2>/dev/null || true
+          kubectl delete storageclass local-path --ignore-not-found 2>/dev/null || true
+          kubectl delete ns local-path-storage --ignore-not-found --wait=false 2>/dev/null || true
+          kubectl delete clusterrole local-path-provisioner-role --ignore-not-found 2>/dev/null || true
+          kubectl delete clusterrolebinding local-path-provisioner-bind --ignore-not-found 2>/dev/null || true
+          kubectl -n omnara delete deploy litellm-shadow --ignore-not-found 2>/dev/null || true
+          kubectl -n omnara delete cm litellm-shadow-config --ignore-not-found 2>/dev/null || true
           kubectl -n omnara delete job rustfs-init migrate --ignore-not-found --wait=true --timeout=180s
           kubectl -n omnara create secret generic litellm-shadow-env --from-literal=OPENCODE_API_KEY="${OPENCODE_API_KEY:-}" --dry-run=client -o yaml | kubectl apply -f -
           kubectl apply -k apps/omnara
