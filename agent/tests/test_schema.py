@@ -11,7 +11,7 @@ VALID = {
     "root_cause": "Pod demo-web 因 image 拉取失败处于 ImagePullBackOff",
     "confidence": 0.82,
     "evidence": ["k8s__get pods: demo-web ImagePullBackOff", "k8s__describe_ns: Failed to pull image"],
-    "suggested_change": {"target_file": "apps/demo.yaml", "summary": "修正镜像 tag"},
+    "suggested_change": {"target_file": "apps/demo/demo.yaml", "summary": "修正镜像 tag"},
     "needs_human": True,
 }
 

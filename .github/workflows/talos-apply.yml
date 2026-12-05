@@ -70,7 +70,7 @@ jobs:
           set -euo pipefail
           printf '%s' "$SOPS_AGE_KEY" > /tmp/age.key
           export SOPS_AGE_KEY_FILE=/tmp/age.key
-          ./scripts/talos-gen-configs.sh
+          ./talos/scripts/gen-configs.sh
       - name: dry-run / apply
         env:
           TALOSCONFIG: /home/runner/.talos/config
@@ -78,7 +78,7 @@ jobs:
           set -euo pipefail
           mapfile -t NODES < <(python3 -c "import yaml;print('\n'.join(n['name'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if '$NODE' in ('all','$NODE')))")
           for n in "${NODES[@]}"; do
-            ep="$(python3 scripts/talnet-ip.py "$n")"
+            ep="$(python3 talos/scripts/talnet-ip.py "$n")"
             echo "== $n ($ep) dry-run =="
             talosctl -e "$ep" -n "$ep" apply-config --dry-run --file "out/$n.yaml"
             if [ "$MODE" = apply ]; then

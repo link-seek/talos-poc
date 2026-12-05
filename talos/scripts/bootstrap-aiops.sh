@@ -2,7 +2,7 @@
 # 一次性准备 AI triage 的最小只读身份（需要当前机器有 admin talosconfig + kubectl）。
 # 本脚本只授予只读权限，不授予任何写权限；执行前请确认当前 context 是 POC 集群。
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 REPO="${REPO:-link-seek/talos-poc}"
 CP="${CP:-$(python3 -c "import yaml;print([n['talos_endpoint'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")}"

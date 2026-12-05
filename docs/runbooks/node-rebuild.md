@@ -12,7 +12,7 @@
 
 ```bash
 # 先改 talos/nodes.yaml 里该节点的 public_ip / node_cidr / cluster_endpoint
-SOPS_AGE_KEY_FILE=/path/to/age.key ./scripts/talos-gen-configs.sh
+SOPS_AGE_KEY_FILE=/path/to/age.key ./talos/scripts/gen-configs.sh
 ```
 
 ## 2. 安装 Talos
@@ -24,10 +24,10 @@ SOPS_AGE_KEY_FILE=/path/to/age.key ./scripts/talos-gen-configs.sh
 
 ```bash
 # a) OCI IP 变了：同步华为 SG 规则 + worker 的 KubeSpan 端点
-HUAWEI_SG_AK=... HUAWEI_SG_SK=... scripts/sync-oci-endpoint.sh
+HUAWEI_SG_AK=... HUAWEI_SG_SK=... talos/scripts/sync-oci-endpoint.sh
 
 # b) tailnet 设备重新打 tag:oci
-scripts/retag-tailnet.sh talos-poc-worker
+talos/scripts/retag-tailnet.sh talos-poc-worker
 ```
 
 ## 4. 验证

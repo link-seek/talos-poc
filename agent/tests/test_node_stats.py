@@ -5,7 +5,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 
-from scripts import node_stats  # noqa: E402
+from talos.scripts import node_stats  # noqa: E402
 
 CORE0 = {"user": 100.0, "nice": 0.0, "system": 50.0, "idle": 800.0, "iowait": 50.0, "irq": 0.0, "softIrq": 0.0, "steal": 0.0}
 CORE1 = {"user": 20.0, "nice": 0.0, "system": 10.0, "idle": 970.0, "iowait": 0.0, "irq": 0.0, "softIrq": 0.0, "steal": 0.0}

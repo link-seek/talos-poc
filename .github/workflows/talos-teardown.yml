@@ -56,7 +56,7 @@ jobs:
       - name: health before
         run: |
           set -euo pipefail
-          CP="$(python3 scripts/talnet-ip.py host-192-168-1-76)"
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           talosctl -e "$CP" -n "$CP" version
           talosctl -e "$CP" -n "$CP" health --wait-timeout 3m || echo "WARN: health not green; POC continue"
       - name: generate new configs
@@ -65,12 +65,12 @@ jobs:
           printf '%s' "$SOPS_AGE_KEY" > /tmp/age.key
           chmod 600 /tmp/age.key
           export SOPS_AGE_KEY_FILE=/tmp/age.key
-          ./scripts/talos-gen-configs.sh
+          ./talos/scripts/gen-configs.sh
       - name: stage + wipe ephemeral
         run: |
           set -euo pipefail
           for name in $(python3 -c "import yaml;n=yaml.safe_load(open('talos/nodes.yaml'))['nodes'];print(' '.join(x['name'] for x in sorted(n,key=lambda x:0 if x['role']=='worker' else 1)))"); do
-            ep="$(python3 scripts/talnet-ip.py "$name")"
+            ep="$(python3 talos/scripts/talnet-ip.py "$name")"
             echo "== stage $name ($ep) =="
             talosctl -e "$ep" -n "$ep" apply-config --mode=staged --file "out/$name.yaml"
             echo "== reset ephemeral $name =="
@@ -94,7 +94,7 @@ jobs:
           verified=false
           for i in $(seq 1 40); do
             sleep 15
-            CP="$(python3 scripts/talnet-ip.py host-192-168-1-76 2>/dev/null || echo '')"
+            CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76 2>/dev/null || echo '')"
             [ -n "$CP" ] || { echo "wait $i: cp tailnet not resolved"; continue; }
             if talosctl --talosconfig out/talosconfig -e "$CP" -n 192.168.1.76 get machineconfig >/dev/null 2>&1; then
               echo "new config active on CP (endpoint $CP, node 192.168.1.76)"; verified=true; break

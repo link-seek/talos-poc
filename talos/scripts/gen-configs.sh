@@ -14,7 +14,7 @@
 # 不负责 apply/reset；由 workflow 调官方命令。
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 : "${SOPS_AGE_KEY_FILE:?SOPS_AGE_KEY_FILE is required}"

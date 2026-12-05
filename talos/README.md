@@ -23,7 +23,7 @@
 
 ```bash
 # CI 正常路径：解密 SOPS -> 官方 gen config -> validate
-SOPS_AGE_KEY_FILE=/tmp/age.key ./scripts/talos-gen-configs.sh
+SOPS_AGE_KEY_FILE=/tmp/age.key ./talos/scripts/gen-configs.sh
 
 # 单机 dry-run（CI talos-apply / talos-verify 使用）
 talosctl -e <tailnet-ip> -n <tailnet-ip> apply-config --dry-run --file out/<node>.yaml
@@ -37,9 +37,9 @@ talosctl -e <tailnet-ip> -n <tailnet-ip> apply-config --file out/<node>.yaml --m
 1. **只存补丁，不存渲染产物**：`talosctl gen config` 每次从 Git+SOPS 生成完整配置。
 2. **apply 前必须 dry-run**：`--dry-run` 输出 `No changes` 才算收敛；`talos-verify` 用这个判定漂移。
 3. **密钥不进 Git 明文**：`secrets.enc.yaml` / `tailscale-auth.enc.yaml` 是 SOPS 密文；age 私钥只在 GitHub Secrets。
-4. **不写死 tailnet IP**：拆建会重建 tailnet 设备，CI 用 `scripts/talnet-ip.py` 现查。
+4. **不写死 tailnet IP**：拆建会重建 tailnet 设备，CI 用 `talos/scripts/talnet-ip.py` 现查。
 5. **不用 full reset**：子网/安全列表只放行 mgmt 跳板进 50000，full reset 后远程建不回来；拆建走官方 staged + 擦 EPHEMERAL（见 `docs/runbooks/rebuild-official.md`）。
 
 ## 相关脚本
 
-配置生成、tailnet 解析、节点统计等 CLI 在 `scripts/`，索引见 [`scripts/README.md`](../scripts/README.md)；本目录只放声明式输入（`nodes.yaml` / `patches/` / `secrets.enc.yaml`），不放 `out/` 渲染产物。
+配置生成、tailnet 解析、节点统计等 CLI 在 `talos/scripts/`，索引见 [`talos/scripts/README.md`](scripts/README.md)；本目录其余部分只放声明式输入（`nodes.yaml` / `patches/` / `secrets.enc.yaml`），不放 `out/` 渲染产物。

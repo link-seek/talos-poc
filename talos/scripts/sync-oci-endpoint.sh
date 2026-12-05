@@ -3,7 +3,7 @@
 #   1) 华为 SG 的 KubeSpan 入站规则（udp/51820 来源）
 #   2) worker 的 KubeSpanEndpointsConfig.extraAnnouncedEndpoints
 # 用法：
-#   HUAWEI_SG_AK=... HUAWEI_SG_SK=... scripts/sync-oci-endpoint.sh [--dry-run]
+#   HUAWEI_SG_AK=... HUAWEI_SG_SK=... talos/scripts/sync-oci-endpoint.sh [--dry-run]
 # 说明：hcloud 默认 profile 的 AK 若没有 SG 权限，会报 explicit deny；此时用上面的环境变量。
 set -euo pipefail
 

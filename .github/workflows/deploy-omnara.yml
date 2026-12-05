@@ -59,7 +59,7 @@ jobs:
           mkdir -p ~/.talos
           printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
           chmod 600 "$TALOSCONFIG"
-          CP_EP="$(python3 scripts/talnet-ip.py host-192-168-1-76)"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           CP_IP="$(python3 -c "import yaml;print([n['address'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['role']=='controlplane'][0])")"
           echo "CP_IP=$CP_IP" >> "$GITHUB_ENV"
           talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/admin.kubeconfig
@@ -119,7 +119,7 @@ jobs:
           kubectl -n omnara get pods -o wide
           kubectl -n omnara get deploy,svc
           kubectl -n omnara get jobs
-          CP_EP="$(python3 scripts/talnet-ip.py host-192-168-1-76)"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           kubectl -n omnara get deploy cloudflared -o wide || true
           curl -fsS -o /dev/null -w 'api /install/omnarad.sh -> %{http_code}\n' \
             "http://${CP_EP}:30080/install/omnarad.sh" || true

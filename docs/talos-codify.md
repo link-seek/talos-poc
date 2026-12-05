@@ -16,7 +16,7 @@
 ## 收敛方式
 
 ```bash
-./scripts/talos-gen-configs.sh          # 从现网取 base，剔除受管字段后重新打补丁
+./talos/scripts/gen-configs.sh          # 从现网取 base，剔除受管字段后重新打补丁
 talosctl -e <ep> -n <ep> apply-config --file out/<node>.yaml --mode=no-reboot
 ```
 

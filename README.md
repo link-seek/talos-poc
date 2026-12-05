@@ -167,17 +167,18 @@ kubectl -n flux-system annotate gitrepository talos-poc reconcile.fluxcd.io/requ
 
 ```
 talos/            节点层：版本 / schematic / nodes.yaml / patch / SOPS secrets
+talos/scripts/    Talos CLI：gen-configs / talnet-* / node_stats / 运维脚本
 clusters/poc/     Flux 交付层：OCIRepository(SWR) + 各 Kustomization
 apps/             业务工作负载（omnara / omnara-machines / demo）
 addons/           集群插件（ingress-nginx / kyverno / metrics-server / flannel-mtu）
 agent/            AI triage agent（代码 / prompts / schema / tests）
 policy/           清单检查、RBAC、Kyverno 正反例
 infra/terraform/  云资源（import 现有）
-scripts/          运维与 CI CLI（详见 scripts/README.md）
+scripts/          仓库级 CLI（verify / omnara 跨集群验证）
 docs/             架构、交付记录、runbook
 ```
 
-`apps/` 下的演示清单：`kyverno-policy.yaml`（禁止特权 Pod）、`demo.yaml`（`poc-demo` 命名空间 + demo-web）、`edge-oci.yaml`（固定调度到 OCI 节点）。
+`apps/` 下的演示清单：`apps/kyverno-policy.yaml`（禁止特权 Pod）、`apps/demo/`（`poc-demo` 命名空间、demo-web、edge-oci、ingress-demo）。
 
 CI：`talos-verify`（漂移）、`talos-apply`（dry-run/try）、`talos-upgrade`（快照+逐台+失败即停+Environment 审批）、`artifact-push`（SWR 制品）、`tf-validate`、`policy-check`、`ai-triage`、`ai-propose`、`ai-eval`。
 
