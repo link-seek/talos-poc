@@ -14,7 +14,7 @@ on:
       stage:
         description: "ops stage"
         type: choice
-        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx, lhcheck, lhfinish, lhfix, lhfix2, polfix]
+        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx, lhcheck, lhfinish, lhfix, lhfix2, polfix, lhup]
         default: none
       node:
         description: "node for upgrade"
@@ -159,6 +159,16 @@ jobs:
               echo "LH:dd|$(kubectl -n longhorn-system get deploy longhorn-driver-deployer --no-headers 2>&1 | tr '\n' ';')"
               echo "LH:sc|$(kubectl get sc --no-headers 2>&1 | tr '\n' ';')"
               echo "LH:fce|$(kubectl -n longhorn-system get events --field-selector reason=FailedCreate --sort-by=.lastTimestamp 2>&1 | tail -1)"
+              ;;
+            lhup)
+              kubectl -n longhorn-system rollout restart ds/longhorn-manager 2>&1 | tail -2
+              sleep 170
+              echo "LH:ds|$(kubectl -n longhorn-system get ds longhorn-manager --no-headers 2>&1 | tr '\n' ';')"
+              echo "LH:mgr|$(kubectl -n longhorn-system get pods -l app=longhorn-manager -o wide --no-headers 2>&1 | tr '\n' ';')"
+              echo "LH:dd|$(kubectl -n longhorn-system get deploy longhorn-driver-deployer --no-headers 2>&1 | tr '\n' ';')"
+              echo "LH:sc|$(kubectl get sc --no-headers 2>&1 | tr '\n' ';')"
+              echo "LH:fce|$(kubectl -n longhorn-system get events --field-selector reason=FailedCreate --sort-by=.lastTimestamp 2>&1 | tail -1)"
+              echo "LH:alllh|$(kubectl -n longhorn-system get pods --no-headers 2>&1 | tr '\n' ';')"
               ;;
             longhorn)
               LHV="$(curl -s https://api.github.com/repos/longhorn/longhorn/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name","v1.8.1"))')"
