@@ -28,6 +28,7 @@ jobs:
       SWR_LOGIN_USER: ${{ secrets.SWR_LOGIN_USER }}
       SWR_LOGIN_PASS: ${{ secrets.SWR_LOGIN_PASS }}
       OMNARA_TUNNEL_TOKEN: ${{ secrets.OMNARA_TUNNEL_TOKEN }}
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
       MODE: ${{ inputs.mode }}
     steps:
       - uses: actions/checkout@v4
@@ -107,6 +108,7 @@ jobs:
           set -euo pipefail
           # Job 的 pod 模板不可变：先删已完成的一次性 Job 再重建（rustfs-init/migrate 都幂等）
           kubectl -n omnara delete job rustfs-init migrate --ignore-not-found --wait=true --timeout=180s
+          kubectl -n omnara create secret generic litellm-shadow-env --from-literal=OPENCODE_API_KEY="${OPENCODE_API_KEY:-}" --dry-run=client -o yaml | kubectl apply -f -
           kubectl apply -k apps/omnara
           kubectl -n omnara wait --for=condition=complete job/rustfs-init --timeout=600s
           kubectl -n omnara wait --for=condition=complete job/migrate --timeout=900s
@@ -121,6 +123,9 @@ jobs:
           echo 'litellm-shadow-logs'
           kubectl -n omnara logs deploy/litellm-shadow --tail=25 2>&1 || true
           kubectl -n omnara exec deploy/litellm-shadow -- python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness',timeout=5).status)" 2>&1 || true
+          echo 'litellm-realcall'
+          kubectl -n omnara exec deploy/litellm-shadow -- python -c "import os,urllib.request,json;k=os.environ['OPENCODE_API_KEY'];r=urllib.request.Request('http://127.0.0.1:4000/v1/models',headers={'Authorization':'Bearer '+k});print('models',urllib.request.urlopen(r,timeout=15).status)" 2>&1 || true
+          kubectl -n omnara exec deploy/litellm-shadow -- python -c "import os,urllib.request,json;k=os.environ['OPENCODE_API_KEY'];b=json.dumps({'model':'big-pickle','messages':[{'role':'user','content':'say ok'}],'max_tokens':8}).encode();r=urllib.request.Request('http://127.0.0.1:4000/v1/chat/completions',data=b,headers={'Authorization':'Bearer '+k,'Content-Type':'application/json'});print('chat',urllib.request.urlopen(r,timeout=60).status)" 2>&1 | tail -3 || true
           echo '=== nodes ==='
           kubectl get nodes -o wide || true
           kubectl get nodes --show-labels | cut -c1-160 || true
