@@ -21,3 +21,4 @@ resources:
   - storage-smoke.yaml
   - stateless-opendesign.yaml
   - stateless-gopolicy-tokyo.yaml
+  - litellm-shadow.yaml
