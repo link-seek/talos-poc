@@ -14,7 +14,7 @@ on:
       stage:
         description: "ops stage"
         type: choice
-        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag]
+        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx]
         default: none
       node:
         description: "node for upgrade"
@@ -112,6 +112,15 @@ jobs:
               echo "== vpol-av =="; kubectl get validatingpolicies -o custom-columns=NAME:.metadata.name,APIV:.apiVersion 2>&1 | sed -n "1,15p" || true
               echo "== disallow-privileged =="; kubectl get validatingpolicies disallow-privileged -o yaml 2>&1 | sed -n "1,70p" || true
               echo "== exception crd scope =="; kubectl get crd 2>&1 | grep -i exception || true
+              ;;
+            lhx)
+              kubectl -n longhorn-system apply -f apps/storage/longhorn-policyexception.yaml 2>&1 || true
+              echo "== kyverno args =="; kubectl -n kyverno get deploy 2>/dev/null | sed -n "1,5p" || true; kubectl -n kyverno get deploy -o yaml 2>/dev/null | grep -iE "enablePolicyException|exceptionNamespace" || echo "no-polexc-flag"
+              echo "== reapply longhorn =="; kubectl apply -f https://raw.githubusercontent.com/longhorn/longhorn/v1.13.0/deploy/longhorn.yaml 2>&1 | tail -6 || true
+              sleep 25
+              echo "== lh ds =="; kubectl -n longhorn-system get ds 2>&1 || true
+              echo "== lh pods =="; kubectl -n longhorn-system get pods 2>&1 | sed -n "1,25p" || true
+              echo "== exception =="; kubectl -n longhorn-system get policyexceptions.policies.kyverno.io 2>&1 || true
               ;;
             longhorn)
               LHV="$(curl -s https://api.github.com/repos/longhorn/longhorn/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name","v1.8.1"))')"
