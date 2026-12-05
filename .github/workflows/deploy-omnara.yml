@@ -14,7 +14,7 @@ on:
       stage:
         description: "ops stage"
         type: choice
-        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx, lhcheck, lhfinish, lhfix]
+        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx, lhcheck, lhfinish, lhfix, lhfix2]
         default: none
       node:
         description: "node for upgrade"
@@ -141,6 +141,12 @@ jobs:
               sleep 35
               echo "LH:mgr|$(kubectl -n longhorn-system get pods -l app=longhorn-manager -o wide --no-headers 2>&1 | tr '\n' ';')"
               echo "LH:fce|$(kubectl -n longhorn-system get events --field-selector reason=FailedCreate --sort-by=.lastTimestamp 2>&1 | tail -1)"
+              ;;
+            lhfix2)
+              echo "LH:flag|$(kubectl -n kyverno get deploy kyverno-admission-controller -o yaml 2>/dev/null | grep -iE 'enablePolicyException|exceptionNamespace' | tr -d ' ' | tr '\n' ' ')"
+              echo "LH:vaps|$(kubectl get validatingadmissionpolicies 2>/dev/null | grep -iE 'priv|NAME' | tr '\n' ';')"
+              echo "LH:vapb|$(kubectl get validatingadmissionpolicybindings 2>/dev/null | grep -iE 'priv|NAME' | tr '\n' ';')"
+              echo "LH:sched|$(kubectl -n longhorn-system get ds longhorn-manager -o jsonpath='{.status.numberReady}/{.status.desiredNumberScheduled}' 2>&1)"
               ;;
             longhorn)
               LHV="$(curl -s https://api.github.com/repos/longhorn/longhorn/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name","v1.8.1"))')"
