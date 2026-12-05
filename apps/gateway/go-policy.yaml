@@ -5,6 +5,7 @@ metadata:
   namespace: gateway
 spec:
   replicas: 1
+  strategy: {type: Recreate}
   selector: {matchLabels: {app: go-policy}}
   template:
     metadata: {labels: {app: go-policy}}
@@ -24,5 +25,8 @@ spec:
         - {name: RULES_URL, value: "https://pub-d34014c070294990b0822c30aeca4dea.r2.dev/rules.json"}
         - {name: SESSION_HEADER, value: "x-opencode-session"}
         - {name: MAX_BODY_BYTES, value: "20971520"}
+        - {name: HTTPS_PROXY, value: "http://100.73.221.121:3128"}
+        - {name: HTTP_PROXY, value: "http://100.73.221.121:3128"}
+        - {name: NO_PROXY, value: "localhost,127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.svc,.cluster.local"}
         readinessProbe: {httpGet: {path: /health/liveliness, port: 14002}, initialDelaySeconds: 5, periodSeconds: 10}
         livenessProbe: {httpGet: {path: /health/liveliness, port: 14002}, initialDelaySeconds: 10, periodSeconds: 20}
