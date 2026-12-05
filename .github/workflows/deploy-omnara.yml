@@ -140,6 +140,9 @@ jobs:
           echo 'gp-hostnet-diag'
           kubectl -n omnara logs deploy/go-policy-talos-tokyo --tail=40 2>&1 || true
           kubectl -n omnara get pod -l app=go-policy-talos-tokyo -o wide || true
+          echo 'squid-reach-test'
+          kubectl -n omnara exec deploy/litellm-shadow -- python -c "import os,urllib.request;h=urllib.request.ProxyHandler({'https':'http://100.73.221.121:3128','http':'http://100.73.221.121:3128'});o=urllib.request.build_opener(h);r=urllib.request.Request('https://opencode.ai/zen/go/v1/models',headers={'Authorization':'Bearer '+os.environ['OPENCODE_API_KEY']});print('squid_models_via76',o.open(r,timeout=25).status)" 2>&1 | tail -3 || true
+          kubectl -n gateway logs deploy/go-policy --tail=8 2>&1 || true
           echo 'gateway-diag'
           kubectl -n gateway get pods -o wide 2>&1 || true
           kubectl -n gateway logs deploy/go-policy --tail=20 2>&1 || true
