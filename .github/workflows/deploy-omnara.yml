@@ -183,6 +183,15 @@ jobs:
           kubectl -n local-path-storage get deploy local-path-provisioner -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}{.spec.template.spec.volumes}{"\n"}{.spec.template.spec.containers[0].volumeMounts}{"\n"}' 2>&1 || true
           echo '-- cm keys --'; kubectl -n local-path-storage get cm local-path-config -o jsonpath='{.data}' 2>&1 | head -c 1500; echo
           echo '-- prev log --'; kubectl -n local-path-storage logs deploy/local-path-provisioner --previous --tail=15 2>&1 || true
+          echo 'talos-diskdiag'
+          for n in host-192-168-1-76 talos-nh6-3nd talos-dxp-hrb talos-edk-lpt; do
+            ep=$(python3 talos/scripts/talnet-ip.py "$n" 2>/dev/null || true)
+            echo "== $n ep=$ep =="
+            [ -z "$ep" ] && continue
+            echo '--disks--'; talosctl -n "$ep" -e "$ep" get disks 2>&1 | sed -n '1,12p'
+            echo '--extensions--'; (talosctl -n "$ep" -e "$ep" get extensions 2>&1 || talosctl -n "$ep" -e "$ep" get systemextensions 2>&1) | sed -n '1,30p'
+            echo '--volumes--'; talosctl -n "$ep" -e "$ep" get volumestatus 2>&1 | sed -n '1,10p'
+          done
           echo '=== storage-diag ==='
           kubectl -n local-path-storage get pods -o wide || true
           kubectl get pvc -A || true
