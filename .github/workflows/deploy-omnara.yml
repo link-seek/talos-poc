@@ -14,7 +14,7 @@ on:
       stage:
         description: "ops stage"
         type: choice
-        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx, lhcheck, lhfinish, lhfix, lhfix2, polfix, lhup, lhtest]
+        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx, lhcheck, lhfinish, lhfix, lhfix2, polfix, lhup, lhtest, lhclean]
         default: none
       node:
         description: "node for upgrade"
@@ -184,6 +184,15 @@ jobs:
               echo "LH:rwo|$(kubectl -n lhtest exec rwo-pod -- cat /data/ok 2>&1 || true)"
               echo "LH:rwx|$(kubectl -n lhtest exec rwx-pod -- cat /data/ok 2>&1 || true)"
               echo "LH:lhnode|$(kubectl -n longhorn-system get nodes.longhorn.io --no-headers 2>&1 | tr '\n' ';')"
+              ;;
+            lhclean)
+              kubectl delete ns lhtest --ignore-not-found --wait=false 2>&1 | tail -1
+              kubectl -n longhorn-system delete policyexceptions.policies.kyverno.io longhorn-exception --ignore-not-found 2>&1 | tail -1
+              sleep 5
+              echo "LH:lhds|$(kubectl -n longhorn-system get ds longhorn-manager --no-headers 2>&1 | tr '\n' ';')"
+              echo "LH:lhpods|$(kubectl -n longhorn-system get pods --no-headers 2>&1 | grep -E 'longhorn-manager|driver-deployer' | tr '\n' ';')"
+              echo "LH:sc|$(kubectl get sc longhorn --no-headers 2>&1)"
+              echo "LH:lhtest|$(kubectl get ns lhtest --no-headers 2>&1 || echo gone)"
               ;;
             longhorn)
               LHV="$(curl -s https://api.github.com/repos/longhorn/longhorn/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name","v1.8.1"))')"
