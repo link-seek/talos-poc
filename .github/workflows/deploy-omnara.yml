@@ -168,6 +168,10 @@ jobs:
           kubectl get sc 2>&1 || true
           kubectl get pv 2>&1 || true
           kubectl -n local-path-storage get deploy,pods -o wide 2>&1 || true
+          echo 'lpp-config-diag'
+          kubectl -n local-path-storage get deploy local-path-provisioner -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}{.spec.template.spec.volumes}{"\n"}{.spec.template.spec.containers[0].volumeMounts}{"\n"}' 2>&1 || true
+          echo '-- cm keys --'; kubectl -n local-path-storage get cm local-path-config -o jsonpath='{.data}' 2>&1 | head -c 1500; echo
+          echo '-- prev log --'; kubectl -n local-path-storage logs deploy/local-path-provisioner --previous --tail=15 2>&1 || true
           echo '=== storage-diag ==='
           kubectl -n local-path-storage get pods -o wide || true
           kubectl get pvc -A || true
