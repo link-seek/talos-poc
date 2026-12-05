@@ -1,28 +1,53 @@
 apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv-omnara-demo
+spec:
+  capacity:
+    storage: 10Mi
+  accessModes: ["ReadWriteOnce"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: /var/omnara-pv-demo
+    type: DirectoryOrCreate
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+      - matchExpressions:
+        - key: kubernetes.io/hostname
+          operator: In
+          values: ["host-192-168-1-76"]
+---
+apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: lp-smoke
+  name: lp-smoke2
   namespace: omnara
 spec:
-  storageClassName: local-path
+  storageClassName: ""
+  volumeName: pv-omnara-demo
   accessModes: ["ReadWriteOnce"]
   resources:
-    requests: {storage: 10Mi}
+    requests:
+      storage: 10Mi
 ---
 apiVersion: v1
 kind: Pod
 metadata:
-  name: lp-smoke-pod
+  name: lp-smoke-pod2
   namespace: omnara
 spec:
-  tolerations:
-  - operator: Exists
+  imagePullSecrets:
+  - name: swr-pull
+  nodeSelector:
+    kubernetes.io/hostname: host-192-168-1-76
   containers:
   - name: c
-    image: busybox:1.36
-    command: ["sh","-c","echo talos-storage-ok > /data/ok && cat /data/ok && sleep 3600"]
+    image: swr.cn-north-9.myhuaweicloud.com/link-seek/postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    command: ["sh","-c","echo talos-hostpath-persist-ok > /data/ok && cat /data/ok && sleep 3600"]
     volumeMounts:
     - {name: d, mountPath: /data}
   volumes:
   - name: d
-    persistentVolumeClaim: {claimName: lp-smoke}
+    persistentVolumeClaim: {claimName: lp-smoke2}
