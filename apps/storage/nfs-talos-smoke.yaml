@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: storage
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nfs-smoke
+  namespace: storage
+spec:
+  storageClassName: nfs-talos
+  accessModes: ["ReadWriteMany"]
+  resources:
+    requests: {storage: 100Mi}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nfs-smoke-pod
+  namespace: storage
+spec:
+  imagePullSecrets: [{name: swr-pull}]
+  containers:
+  - name: c
+    image: swr.cn-north-9.myhuaweicloud.com/link-seek/postgres:14-alpine
+    command: ["sh","-c","echo nfs-talos-ok > /mnt/ok && cat /mnt/ok && sleep 600"]
+    volumeMounts: [{name: d, mountPath: /mnt}]
+  volumes:
+  - name: d
+    persistentVolumeClaim: {claimName: nfs-smoke}
