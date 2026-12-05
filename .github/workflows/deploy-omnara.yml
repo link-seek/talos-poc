@@ -155,6 +155,8 @@ jobs:
           kubectl -n gateway get pods --no-headers 2>/dev/null | awk '{print $2, $3}' | sort | uniq -c | head -10 || true
           P=$(kubectl -n gateway get pods -o name 2>/dev/null | head -1); echo "diagpod=$P"; kubectl -n gateway describe $P 2>&1 | grep -iE 'reason|message|state|laststate|exit|error|forbidden|violat' | head -20 || true
           kubectl -n gateway logs deploy/go-policy --tail=15 2>&1 || true
+          echo 'hw69-reach-test'
+          kubectl -n gateway exec deploy/litellm-prod -- python -c "import urllib.request;print('to_hw69', urllib.request.urlopen('http://100.93.119.21:18080/infisical-pg.sql',timeout=12).status)" 2>&1 | tail -3 || true
           echo 'gateway-diag'
           kubectl -n gateway get pods -o wide 2>&1 || true
           kubectl -n gateway logs deploy/go-policy --tail=20 2>&1 || true
