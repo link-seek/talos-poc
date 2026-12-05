@@ -118,6 +118,11 @@ jobs:
           set -euo pipefail
           kubectl -n omnara get pods -o wide
           kubectl -n omnara get deploy,svc
+          echo '=== storage-diag ==='
+          kubectl -n local-path-storage get pods -o wide || true
+          kubectl get pvc -A || true
+          kubectl -n omnara describe pod lp-smoke-pod | tail -25 || true
+          kubectl -n omnara get events --sort-by=.lastTimestamp | tail -12 || true
           kubectl -n omnara get jobs
           CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           kubectl -n omnara get deploy cloudflared -o wide || true
