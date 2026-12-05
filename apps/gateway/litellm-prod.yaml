@@ -1,0 +1,69 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: litellm-prod-config
+  namespace: gateway
+data:
+  config.yaml: |
+    general_settings:
+      drop_params: true
+      forward_client_headers_to_llm_api: true
+      dangerously_permit_weak_or_unset_master_key: true
+      custom_auth: always_allow_auth.always_allow
+    litellm_settings:
+      request_timeout: 120
+      num_retries: 2
+      drop_params: true
+      callbacks: passthrough_key.passthrough_callback
+    guardrails:
+    - guardrail_name: vault
+      litellm_params:
+        guardrail: vault_guard.SecretVaultGuardrail
+        mode: [pre_call, post_call]
+        default_on: true
+    model_list:
+      - model_name: big-pickle
+        litellm_params:
+          model: openai/big-pickle
+          api_base: https://opencode.ai/inference/openai/v1
+          api_key: sk-dummy-overridden-by-callback
+      - model_name: "*"
+        litellm_params:
+          model: openai/*
+          api_base: https://opencode.ai/inference/go/openai/v1
+          api_key: sk-dummy-overridden-by-callback
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-prod
+  namespace: gateway
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: litellm-prod}}
+  template:
+    metadata: {labels: {app: litellm-prod}}
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeName: host-192-168-1-76
+      imagePullSecrets: [{name: swr-pull}]
+      containers:
+      - name: litellm
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/litellm-gateway@sha256:29d2b796e48eb7ea5222ef51bc19dc72eb4361323d6a15b4809ee09c752dc767
+        command: ["litellm"]
+        args: ["--config","/app/config.yaml","--port","4000","--host","0.0.0.0"]
+        ports: [{name: http, containerPort: 4000}]
+        workingDir: /app
+        env:
+        - {name: PIPELINE_MANAGED, value: "true"}
+        - {name: DISABLE_ADMIN_UI, value: "True"}
+        - {name: PYTHONPATH, value: "/app"}
+        - {name: HTTPS_PROXY, value: "http://100.73.221.121:3128"}
+        - {name: NO_PROXY, value: "localhost,127.0.0.1,.svc,.cluster.local,10.0.0.0/8,172.16.0.0/12,100.64.0.0/10"}
+        - {name: LITELLM_MASTER_KEY, value: "sk-prod-replica-master"}
+        readinessProbe: {httpGet: {path: /health/liveliness, port: 4000}, initialDelaySeconds: 30, periodSeconds: 15, failureThreshold: 5}
+        resources: {requests: {cpu: 200m, memory: 512Mi}, limits: {memory: 2Gi}}
+        volumeMounts: [{name: config, mountPath: /app/config.yaml, subPath: config.yaml}]
+      volumes: [{name: config, configMap: {name: litellm-prod-config}}]
