@@ -49,7 +49,7 @@ ingress 必须有 TLS；公网这一跳虽然由 Cloudflare 终止，cloudflared
 3. 机器镜像 `link-seek/omnara-machine:poc-1` 内置同一个 CA（`update-ca-certificates`）：
    走公网域名时用不到（边缘是公共 CA），保留是为了内网 nip.io 回调仍可用
 
-## P1 结果
+## P1 结果（2026-11-30，上一轮实例）
 
 ```
 $ kubectl -n omnara get pods
@@ -63,6 +63,32 @@ $ curl .../install/omnarad.sh
 ```
 
 注册 / 邮箱验证（console 日志取 token）/ 登录 / PAT / 建 org / 建 secret / 建池 / check-connection 全链路通过。
+
+## 2026-12-05 重建后复验
+
+上一轮实例在 12-04 的 Talos 重建中被替换，数据库是空的（`orgs/users/projects/machine_pools/machines = 0`）。
+12-05 重新走了一遍跨集群链路，结论仍然成立：
+
+```
+check-connection                 204
+建池                             201（poc-k3s-pool）
+建机器                           201；machine active + connection_state=online
+k3s Pod                          Running 1/1（omnara-mch-...，k3s 节点）
+Pod spec                         shareProcessNamespace=true / automount=false /
+                                 NET_RAW drop / RuntimeDefault / restartPolicy=Never /
+                                 requests==limits / secret envFrom + ownerRef
+删池                             204；Pod 和 per-machine Secret 一起消失，
+                                 只留下 omnara-machines-token
+```
+
+当前保留的是**已配置但 0 台机器**的 `poc-k3s-pool`，`check-connection` 仍为 204；需要时可在
+Omnara 里从该池拉起机器。
+
+注意：当前运行的镜像是 `0.2.29-k8s.6`，**不接受** `provider_config.daemon_api_url`
+（该字段在 11-30 的 fork 提交里才有）；因此本次 pool 的 `provider_config` 只有
+`api_base_url` + `namespace`，机器回调用公共 `OMNARA_PUBLIC_URL`。公网入口在 CN 容器侧偶发
+TLS 握手套接超时，daemon 日志会出现 `TLS handshake timeout`，但机器仍保持 online；这不影响
+k3s Pod 生命周期。
 
 ## 公网入口（Cloudflare Tunnel）
 
@@ -108,7 +134,7 @@ $ Talos 业务 Pod
 
 反向（k3s 机器 Pod → Talos `:31724`）由 Talos CP 的 `default` SG（`192.168.0.0/16` 全协议）放通。
 
-## 验证矩阵与结果
+## 验证矩阵与结果（2026-11-30，上一轮实例）
 
 | # | 用例 | 结果 | 证据 |
 |---|---|---|---|
@@ -214,16 +240,20 @@ kubectl -n omnara create secret tls omnara-poc-tls --cert=tls.crt --key=tls.key
 #    /usr/local/share/ca-certificates/ 后 update-ca-certificates
 #    产物：swr.cn-north-9.myhuaweicloud.com/link-seek/omnara-machine:poc-1
 
-# 3) k3s token（需单独批准）
-#    infra: omnara-token-mint.yml -> 密文交接 -> 本地解密
+# 3) k3s token
+#    当前 k3s 已有 legacy Secret omnara-machines-token；也可用 infra omnara-token-mint.yml 现签
 
-# 4) 跑矩阵
-OMNARA_BASE=https://omnara.192.168.1.76.nip.io:31724 \
+# 4) 跑矩阵（从容器/本机直连 NodePort，避开 Cloudflare 抖动；Host 必须是公共域名）
+OMNARA_BASE=http://192.168.1.76:30080 \
+OMNARA_ORIGIN=https://omnara.xieyucheng.top \
 OMNARA_PAT=... OMNARA_ORG=... OMNARA_PROJECT=... \
 K3S_CA_FILE=k3s-ca.pem K3S_TOKEN_FILE=k3s-token \
-MACHINE_IMAGE=swr.cn-north-9.myhuaweicloud.com/link-seek/omnara-machine@sha256:... \
+MACHINE_IMAGE=swr.cn-north-9.myhuaweicloud.com/link-seek/omnara-machine:poc-1 \
 python3 scripts/omnara_cross_cluster_validate.py
 ```
+
+> 脚本会为 NodePort 请求补 `Host: omnara.xieyucheng.top`；不补会被 API 的 Host 校验 404。
+> 当前 `k8s.6` 镜像不支持 `daemon_api_url`，脚本已改为在 `OMNARA_DAEMON_API` 为空时省略该字段。
 
 ## 已确认接受的 POC 偏离（2026-11-30）
 
@@ -242,8 +272,10 @@ python3 scripts/omnara_cross_cluster_validate.py
 - k3s token：`--duration=2160h`（90 天）——**与目标括号里的命令一致，已确认接受**；到期前用
   `infra/omnara-token-mint.yml` 重签。apiserver 的 token 最短有效期是 10 分钟
   （`--duration=60s` 会被拒绝），过期用例用 10 分钟 token 验证。
-- k3s `omnara-machines` 的 ResourceQuota 在 Pod 删除后出现 `used` 计数滞后（40 不降），
-  期间新机器会被 quota 拒绝；等控制器收敛后恢复。
+- k3s `omnara-machines` 的 ResourceQuota 在 Pod 删除后曾出现 `used` 计数滞后；
+  2026-12-05 复验时已恢复为 `0/20`，本次建/删机器未复现。
+- 当前 k3s 使用的是 legacy Secret `omnara-machines-token`，本身不过期；若按 90 天策略轮换，
+  用 `infra` 的 `omnara-token-mint.yml` 现签并更新 Omnara org secret。
 - 自签 CA 的证书 1 年有效；机器镜像需与该 CA 同步更新。
 - cloudflared quick tunnel 429（本验证最终没用它，改走 ingress-nginx）。
 - flannel 不执行 NetworkPolicy：`omnara-machines` 的 metadata 封禁只是声明式。
