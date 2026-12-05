@@ -1,27 +1,30 @@
 apiVersion: v1
 kind: ConfigMap
-metadata:
-  name: litellm-shadow-config
-  namespace: omnara
+metadata: {name: litellm-shadow-config, namespace: omnara}
 data:
   config.yaml: |
-    model_list:
-      - model_name: shadow
-        litellm_params:
-          model: openai/gpt-4o-mini
-          api_base: https://opencode.ai/inference/go/openai/v1
-          api_key: sk-shadow
     general_settings:
-      master_key: sk-shadow
+      master_key: os.environ/OPENCODE_API_KEY
+      forward_client_headers_to_llm_api: true
       drop_params: true
     litellm_settings:
       drop_params: true
+      request_timeout: 120
+    model_list:
+      - model_name: "*"
+        litellm_params:
+          model: openai/*
+          api_base: https://opencode.ai/inference/go/openai/v1
+          api_key: os.environ/OPENCODE_API_KEY
+      - model_name: big-pickle
+        litellm_params:
+          model: openai/big-pickle
+          api_base: https://opencode.ai/inference/openai/v1
+          api_key: os.environ/OPENCODE_API_KEY
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata:
-  name: litellm-shadow
-  namespace: omnara
+metadata: {name: litellm-shadow, namespace: omnara}
 spec:
   replicas: 1
   selector: {matchLabels: {app: litellm-shadow}}
@@ -29,8 +32,7 @@ spec:
     metadata: {labels: {app: litellm-shadow}}
     spec:
       imagePullSecrets: [{name: swr-pull}]
-      nodeSelector:
-        kubernetes.io/arch: amd64
+      nodeSelector: {kubernetes.io/arch: amd64}
       containers:
       - name: litellm
         image: swr.cn-north-9.myhuaweicloud.com/link-seek/litellm-gateway@sha256:29d2b796e48eb7ea5222ef51bc19dc72eb4361323d6a15b4809ee09c752dc767
@@ -38,19 +40,14 @@ spec:
         args: ["--config","/app/config.yaml","--port","4000","--host","0.0.0.0"]
         ports: [{name: http, containerPort: 4000}]
         env:
-        - {name: LITELLM_MASTER_KEY, value: "sk-shadow"}
-        readinessProbe:
-          httpGet: {path: /health/liveliness, port: 4000}
-          initialDelaySeconds: 15
-          periodSeconds: 10
-        resources:
-          requests: {cpu: 100m, memory: 256Mi}
-          limits: {memory: 1500Mi}
-        volumeMounts:
-        - {name: config, mountPath: /app/config.yaml, subPath: config.yaml}
-      volumes:
-      - name: config
-        configMap: {name: litellm-shadow-config}
+        - {name: OPENCODE_API_KEY, valueFrom: {secretKeyRef: {name: litellm-shadow-env, key: OPENCODE_API_KEY}}}
+        - {name: HTTPS_PROXY, value: "http://100.73.221.121:3128"}
+        - {name: NO_PROXY, value: "localhost,127.0.0.1,.svc,.cluster.local,10.0.0.0/8,172.16.0.0/12,100.64.0.0/10"}
+        - {name: LITELLM_MASTER_KEY, valueFrom: {secretKeyRef: {name: litellm-shadow-env, key: OPENCODE_API_KEY}}}
+        readinessProbe: {httpGet: {path: /health/liveliness, port: 4000}, initialDelaySeconds: 20, periodSeconds: 10}
+        resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1500Mi}}
+        volumeMounts: [{name: config, mountPath: /app/config.yaml, subPath: config.yaml}]
+      volumes: [{name: config, configMap: {name: litellm-shadow-config}}]
 ---
 apiVersion: v1
 kind: Service
