@@ -58,6 +58,9 @@ def api(method: str, path: str, body=None):
     req.add_header("Authorization", "Bearer " + PAT)
     req.add_header("Content-Type", "application/json")
     req.add_header("Origin", ORIGIN)
+    req.add_header("Host", "omnara.xieyucheng.top")
+    req.add_header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+    req.add_header("Accept", "application/json")
     try:
         with urllib.request.urlopen(req, timeout=90) as r:
             raw = r.read().decode()
@@ -75,6 +78,12 @@ def org_secret(name: str, value: str) -> str:
         "owner": {"kind": "org"}, "name": name,
         "material": {"kind": "generic", "value": value},
     })
+    if st == 409:
+        st, body = api("GET", f"/api/v1/orgs/{ORG}/secrets?limit=100")
+        assert st == 200, (st, body)
+        for item in body.get("data", []):
+            if item.get("name") == name:
+                return item["id"]
     assert st in (200, 201), (st, body)
     return body["id"]
 
@@ -151,7 +160,9 @@ def main() -> int:
         print("missing OMNARA_PAT / OMNARA_ORG / OMNARA_PROJECT", file=sys.stderr)
         return 2
     tmp = Path(tempfile.mkdtemp(prefix="omnara-validate-"))
-    good_cfg = {"api_base_url": K3S_API, "namespace": NS, "daemon_api_url": DAEMON_API}
+    good_cfg = {"api_base_url": K3S_API, "namespace": NS}
+    if DAEMON_API:
+        good_cfg["daemon_api_url"] = DAEMON_API
     good_opts = {"image": IMAGE}
     good = pool_body("poc-k3s-pool", {"ca": CA, "token": TOKEN}, good_cfg, good_opts)
 
@@ -196,6 +207,11 @@ def main() -> int:
 
     # 6-8/11：建池 -> 授权 -> agent 预热 -> 机器 Pod
     st, created = api("POST", f"/api/v1/orgs/{ORG}/machine-pools", good)
+    if st == 409:
+        lst_st, lst = api("GET", f"/api/v1/orgs/{ORG}/machine-pools?limit=100")
+        assert lst_st == 200, (lst_st, lst)
+        created = next(x for x in lst.get("data", []) if x.get("name") == "poc-k3s-pool")
+        st = 200
     if st not in (200, 201):
         record("6 建机器", "机器 active", f"建池失败 HTTP {st} {created}", "")
         return finish()
@@ -206,8 +222,15 @@ def main() -> int:
     openai_secret = org_secret("poc-fake-openai", "poc-not-a-real-key")
     st, mp = api("POST", f"/api/v1/orgs/{ORG}/model-provider-configs", {
         "name": "openai-prod", "preset": "openai", "credential_secret_id": openai_secret})
+    if st == 409:
+        lst_st, lst = api("GET", f"/api/v1/orgs/{ORG}/model-provider-configs?limit=100")
+        assert lst_st == 200, (lst_st, lst)
+        mp = next(x for x in lst.get("data", []) if x.get("name") == "openai-prod")
+        st = 200
     assert st in (200, 201), (st, mp)
-    st, cm = api("POST", f"/api/v1/orgs/{ORG}/model-provider-configs/{mp['id']}/models", {
+    mp_id = mp.get("id") or mp.get("config", {}).get("id")
+    assert mp_id, mp
+    st, cm = api("POST", f"/api/v1/orgs/{ORG}/model-provider-configs/{mp_id}/models", {
         "name": "poc-model", "provider_model_slug": "poc-model",
         "context_window_tokens": 128000, "max_output_tokens": 8192,
         "default_max_output_tokens": 4096})
