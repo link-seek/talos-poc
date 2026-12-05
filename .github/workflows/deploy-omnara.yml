@@ -143,6 +143,13 @@ jobs:
           echo 'squid-reach-test'
           kubectl -n omnara exec deploy/litellm-shadow -- python -c "import os,urllib.request;h=urllib.request.ProxyHandler({'https':'http://100.73.221.121:3128','http':'http://100.73.221.121:3128'});o=urllib.request.build_opener(h);r=urllib.request.Request('https://opencode.ai/zen/go/v1/models',headers={'Authorization':'Bearer '+os.environ['OPENCODE_API_KEY']});print('squid_models_via76',o.open(r,timeout=25).status)" 2>&1 | tail -3 || true
           kubectl -n gateway logs deploy/go-policy --tail=8 2>&1 || true
+          echo 'gw-precise-diag'
+          kubectl -n gateway get deploy go-policy -o wide 2>&1 || true
+          kubectl -n gateway get rs 2>&1 || true
+          echo pod_count=$(kubectl -n gateway get pods --no-headers 2>/dev/null | wc -l)
+          kubectl -n gateway get pods --no-headers 2>/dev/null | awk '{print $2, $3}' | sort | uniq -c | head -10 || true
+          P=$(kubectl -n gateway get pods -o name 2>/dev/null | head -1); echo "diagpod=$P"; kubectl -n gateway describe $P 2>&1 | grep -iE 'reason|message|state|laststate|exit|error|forbidden|violat' | head -20 || true
+          kubectl -n gateway logs deploy/go-policy --tail=15 2>&1 || true
           echo 'gateway-diag'
           kubectl -n gateway get pods -o wide 2>&1 || true
           kubectl -n gateway logs deploy/go-policy --tail=20 2>&1 || true
