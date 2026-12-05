@@ -110,6 +110,9 @@ jobs:
           kubectl -n omnara delete job rustfs-init migrate --ignore-not-found --wait=true --timeout=180s
           kubectl -n omnara create secret generic litellm-shadow-env --from-literal=OPENCODE_API_KEY="${OPENCODE_API_KEY:-}" --dry-run=client -o yaml | kubectl apply -f -
           kubectl apply -k apps/omnara
+          kubectl apply -f apps/gateway/namespace.yaml
+          kubectl -n omnara get secret swr-pull -o json 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);d['metadata']={'name':'swr-pull','namespace':'gateway'};print(json.dumps(d))" | kubectl apply -f - || true
+          kubectl apply -k apps/gateway
           kubectl -n omnara wait --for=condition=complete job/rustfs-init --timeout=600s
           kubectl -n omnara wait --for=condition=complete job/migrate --timeout=900s
           for d in postgres redis rustfs api worker maintenance web cloudflared; do
