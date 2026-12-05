@@ -17,3 +17,5 @@ resources:
   - app.yaml
   - ingress.yaml
   - tunnel.yaml
+  - storage-localpath.yaml
+  - storage-smoke.yaml
