@@ -116,8 +116,12 @@ jobs:
               kubectl -n longhorn-system get pods -o wide 2>&1 | sed -n '1,40p' || true
               ;;
             verify)
-              kubectl get sc 2>&1 || true
-              kubectl -n longhorn-system get pods 2>&1 | sed -n '1,40p' || true
+              CPE="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+              for n in host-192-168-1-76 talos-nh6-3nd talos-dxp-hrb talos-edk-lpt; do
+                ep="$(python3 talos/scripts/talnet-ip.py "$n" 2>/dev/null || true)"
+                echo "EXT|$n|$(talosctl -n "$ep" -e "$CPE" get extensions 2>/dev/null | awk 'NR>1{printf "%s ",$(NF-1)}')"
+              done
+              kubectl get nodes 2>&1 | sed -n '1,8p'
               ;;
             cleanup)
               echo cleanup
