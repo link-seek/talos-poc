@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: litellm-shadow-config
+  namespace: omnara
+data:
+  config.yaml: |
+    model_list:
+      - model_name: shadow
+        litellm_params:
+          model: openai/gpt-4o-mini
+          api_base: https://opencode.ai/inference/go/openai/v1
+          api_key: sk-shadow
+    general_settings:
+      master_key: sk-shadow
+      drop_params: true
+    litellm_settings:
+      drop_params: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-shadow
+  namespace: omnara
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: litellm-shadow}}
+  template:
+    metadata: {labels: {app: litellm-shadow}}
+    spec:
+      imagePullSecrets: [{name: swr-pull}]
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      containers:
+      - name: litellm
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/litellm-gateway@sha256:29d2b796e48eb7ea5222ef51bc19dc72eb4361323d6a15b4809ee09c752dc767
+        command: ["litellm"]
+        args: ["--config","/app/config.yaml","--port","4000","--host","0.0.0.0"]
+        ports: [{name: http, containerPort: 4000}]
+        env:
+        - {name: LITELLM_MASTER_KEY, value: "sk-shadow"}
+        readinessProbe:
+          httpGet: {path: /health/liveliness, port: 4000}
+          initialDelaySeconds: 15
+          periodSeconds: 10
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {memory: 1500Mi}
+        volumeMounts:
+        - {name: config, mountPath: /app/config.yaml, subPath: config.yaml}
+      volumes:
+      - name: config
+        configMap: {name: litellm-shadow-config}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: litellm-shadow, namespace: omnara}
+spec:
+  type: NodePort
+  selector: {app: litellm-shadow}
+  ports: [{name: http, port: 4000, targetPort: 4000, nodePort: 30400}]
