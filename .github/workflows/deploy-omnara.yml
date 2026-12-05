@@ -100,8 +100,8 @@ jobs:
               for NN in $NODE; do
                 EP="$(python3 talos/scripts/talnet-ip.py "$NN")"
                 case "$NN" in
-                  talos-nh6-3nd) IMG="factory.talos.dev/metal-installer/${SCHID}:${TALOSVER}";;
-                  *) IMG="${SWRIMG}:${SCHID}-${TALOSVER}";;
+                  host-192-168-1-76) IMG="${SWRIMG}:${SCHID}-${TALOSVER}";;
+                  *) IMG="factory.talos.dev/metal-installer/${SCHID}:${TALOSVER}";;
                 esac
                 echo "== upgrade $NN -> $IMG =="
                 talosctl -e "$CPE" -n "$EP" upgrade --image "$IMG" --force --timeout=25m 2>&1 | tee /tmp/up.log || true
