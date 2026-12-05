@@ -14,7 +14,7 @@ on:
       stage:
         description: "ops stage"
         type: choice
-        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx, lhcheck, lhfinish]
+        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx, lhcheck, lhfinish, lhfix]
         default: none
       node:
         description: "node for upgrade"
@@ -131,6 +131,15 @@ jobs:
               echo "LH:mgr|$(kubectl -n longhorn-system get pods -l app=longhorn-manager -o wide --no-headers 2>&1 | tr '\n' ';')"
               echo "LH:dd|$(kubectl -n longhorn-system get deploy longhorn-driver-deployer --no-headers 2>&1 | tr '\n' ';')"
               echo "LH:sc|$(kubectl get sc --no-headers 2>&1 | tr '\n' ';')"
+              echo "LH:fce|$(kubectl -n longhorn-system get events --field-selector reason=FailedCreate --sort-by=.lastTimestamp 2>&1 | tail -1)"
+              ;;
+            lhfix)
+              echo "LH:args|$(kubectl -n kyverno get deploy kyverno-admission-controller -o jsonpath='{.spec.template.spec.containers[0].args}' 2>&1 | tr '\n' ' ')"
+              echo "LH:pexc|$(kubectl -n longhorn-system get policyexceptions.policies.kyverno.io longhorn-exception -o jsonpath='{.spec.policyRefs[*].name}|{.spec.matchConditions[*].expression}' 2>&1)"
+              echo "LH:pss|$(kubectl get ns longhorn-system -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>&1)"
+              kubectl -n longhorn-system delete pod -l app=longhorn-manager --grace-period=0 --force >/dev/null 2>&1 || true
+              sleep 35
+              echo "LH:mgr|$(kubectl -n longhorn-system get pods -l app=longhorn-manager -o wide --no-headers 2>&1 | tr '\n' ';')"
               echo "LH:fce|$(kubectl -n longhorn-system get events --field-selector reason=FailedCreate --sort-by=.lastTimestamp 2>&1 | tail -1)"
               ;;
             longhorn)
