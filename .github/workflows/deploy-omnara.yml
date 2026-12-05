@@ -122,11 +122,11 @@ jobs:
               echo "== lh pods =="; kubectl -n longhorn-system get pods 2>&1 | sed -n "1,30p" || true
               ;;
             lhcheck)
-              echo "== sc =="; kubectl get sc 2>&1 || true
-              echo "== ds =="; kubectl -n longhorn-system get ds -o wide 2>&1 || true
-              echo "== deploy =="; kubectl -n longhorn-system get deploy 2>&1 || true
-              echo "== pods =="; kubectl -n longhorn-system get pods -o wide 2>&1 | sed -n "1,40p" || true
-              echo "== ddlog =="; kubectl -n longhorn-system logs deploy/longhorn-driver-deployer --tail=20 2>&1 || true
+              echo "== taints =="; kubectl get nodes -o custom-columns=NAME:.metadata.name,UNSCHED:.spec.unschedulable,TAINTS:.spec.taints 2>&1 | sed -n "1,8p"
+              echo "== ds-status =="; kubectl -n longhorn-system get ds longhorn-manager 2>&1
+              echo "== ds-spec =="; kubectl -n longhorn-system get ds longhorn-manager -o yaml 2>&1 | grep -nE "nodeSelector:|tolerations:|operator:|effect:|key:|hostNetwork:|longhorn.io" | sed -n "1,40p"
+              echo "== mgr-pods =="; kubectl -n longhorn-system get pods -l app=longhorn-manager -o wide 2>&1
+              echo "== events =="; kubectl -n longhorn-system get events --sort-by=.lastTimestamp 2>&1 | tail -12
               ;;
             longhorn)
               LHV="$(curl -s https://api.github.com/repos/longhorn/longhorn/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name","v1.8.1"))')"
