@@ -129,6 +129,18 @@ jobs:
           kubectl apply -f apps/gateway/namespace.yaml
           kubectl -n omnara get secret swr-pull -o json 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);d['metadata']={'name':'swr-pull','namespace':'gateway'};print(json.dumps(d))" | kubectl apply -f - || true
           kubectl apply -k apps/gateway
+          echo 'apply-nfs-talos'
+          kubectl create ns nfs --dry-run=client -o yaml | kubectl apply -f - 2>/dev/null || true
+          kubectl create ns storage --dry-run=client -o yaml | kubectl apply -f - 2>/dev/null || true
+          for ns in nfs storage; do kubectl -n $ns get secret swr-pull >/dev/null 2>&1 || kubectl -n omnara get secret swr-pull -o json 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);d['metadata']={'name':'swr-pull','namespace':'$ns'};print(json.dumps(d))" | kubectl apply -f - 2>/dev/null || true; done
+          kubectl apply -f apps/storage/nfs-talos.yaml 2>&1 | tail -20
+          kubectl apply -f apps/storage/nfs-talos-smoke.yaml 2>&1 | tail -10
+          kubectl -n nfs rollout status deploy/nfs-provisioner --timeout=150s 2>&1 || true
+          kubectl -n storage wait --for=jsonpath='{.status.phase}'=Bound pvc/nfs-smoke --timeout=120s 2>&1 || true
+          kubectl -n storage wait --for=condition=Ready pod/nfs-smoke-pod --timeout=120s 2>&1 || true
+          echo '-- pvc --'; kubectl -n storage get pvc nfs-smoke -o wide 2>&1 || true
+          echo '-- provpod --'; kubectl -n nfs get pods -o wide 2>&1 || true
+          echo '-- okfile --'; kubectl -n storage exec nfs-smoke-pod -- cat /mnt/ok 2>&1 || true
           kubectl -n omnara wait --for=condition=complete job/rustfs-init --timeout=600s
           kubectl -n omnara wait --for=condition=complete job/migrate --timeout=900s
           for d in postgres redis rustfs api worker maintenance web cloudflared; do
