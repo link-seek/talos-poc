@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lp-smoke
+  namespace: omnara
+spec:
+  storageClassName: local-path
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests: {storage: 10Mi}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: lp-smoke-pod
+  namespace: omnara
+spec:
+  tolerations:
+  - operator: Exists
+  containers:
+  - name: c
+    image: busybox:1.36
+    command: ["sh","-c","echo talos-storage-ok > /data/ok && cat /data/ok && sleep 3600"]
+    volumeMounts:
+    - {name: d, mountPath: /data}
+  volumes:
+  - name: d
+    persistentVolumeClaim: {claimName: lp-smoke}
