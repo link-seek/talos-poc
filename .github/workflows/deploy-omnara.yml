@@ -104,7 +104,8 @@ jobs:
               esac
               echo "== pre extensions =="; talosctl -n "$EP" -e "$EP" get extensions 2>&1 | awk 'NR>1{print $(NF-1)}' | sort -u | tr '\n' ',' ; echo
               echo "== upgrade $NODE -> $IMG =="
-              CPE="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"; talosctl -e "$CPE" -n "$EP" upgrade --image "$IMG" --force --wait --timeout=25m 2>&1 | tee /tmp/up.log; grep -qi "already" /tmp/up.log && echo ALREADY_HINT || true
+              CPE="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"; talosctl -e "$CPE" -n "$EP" upgrade --image "$IMG" --force --timeout=25m 2>&1 | tee /tmp/up.log || true
+              echo "== reboot into new UKI =="; talosctl -e "$CPE" -n "$EP" reboot --wait --timeout=10m 2>&1 | tail -6 || true; sleep 12
               echo "POSTEXT|$NODE|$(talosctl -n "$EP" -e "$CPE" get extensions 2>/dev/null | awk 'NR>1{printf "%s ",$(NF-1)}')"
               kubectl get nodes -o wide
               ;;
