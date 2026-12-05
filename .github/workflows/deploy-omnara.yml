@@ -131,6 +131,9 @@ jobs:
           kubectl -n omnara get pods -l app=go-policy-talos-tokyo -o wide || true
           echo 'incluster-gopolicy-test'
           kubectl -n omnara exec deploy/litellm-shadow -- python -c "import os,urllib.request;r=urllib.request.Request('http://go-policy-talos-tokyo:14002/v1/models',headers={'Authorization':'Bearer '+os.environ['OPENCODE_API_KEY']});print('gp_models_incluster',urllib.request.urlopen(r,timeout=25).status)" 2>&1 | tail -3 || true
+          echo 'gp76-egress-test'
+          kubectl -n omnara exec deploy/litellm-shadow -- python -c "import os,urllib.request;r=urllib.request.Request('http://go-policy-talos-tokyo:14002/v1/models',headers={'Authorization':'Bearer '+os.environ['OPENCODE_API_KEY']});print('gp76_models',urllib.request.urlopen(r,timeout=25).status)" 2>&1 | tail -4 || true
+          kubectl -n omnara get pods -l app=go-policy-talos-tokyo -o wide || true
           echo '=== nodes ==='
           kubectl get nodes -o wide || true
           kubectl get nodes --show-labels | cut -c1-160 || true
