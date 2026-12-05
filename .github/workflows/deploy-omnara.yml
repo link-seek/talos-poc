@@ -107,6 +107,14 @@ jobs:
               done
               kubectl get nodes -o wide
               ;;
+            kdiag)
+              echo "== vpol =="; kubectl get validatingpolicies -A 2>&1 | sed -n "1,20p" || true
+              echo "== cpol =="; kubectl get clusterpolicies 2>&1 | sed -n "1,20p" || true
+              echo "== lh-ns labels =="; kubectl get ns longhorn-system -o jsonpath="{.metadata.labels}" 2>&1; echo
+              echo "== lh pods =="; kubectl -n longhorn-system get pods -o wide 2>&1 | sed -n "1,15p" || true
+              echo "== lh deploy =="; kubectl -n longhorn-system get deploy 2>&1 || true
+              echo "== omnara =="; kubectl -n omnara get pods 2>&1 | sed -n "1,12p" || true
+              ;;
             longhorn)
               LHV="$(curl -s https://api.github.com/repos/longhorn/longhorn/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name","v1.8.1"))')"
               echo "longhorn version: $LHV"
