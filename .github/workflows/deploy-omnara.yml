@@ -208,6 +208,13 @@ jobs:
             echo '--extensions--'; (talosctl -n "$ep" -e "$ep" get extensions 2>&1 || talosctl -n "$ep" -e "$ep" get systemextensions 2>&1) | sed -n '1,30p'
             echo '--volumes--'; talosctl -n "$ep" -e "$ep" get volumestatus 2>&1 | sed -n '1,10p'
           done
+          echo 'lh-audit'
+          kubectl get nodes -L topology.kubernetes.io/region,kubernetes.io/arch --no-headers 2>&1 || true
+          for n in host-192-168-1-76 talos-nh6-3nd talos-dxp-hrb talos-edk-lpt; do
+            ep=$(python3 talos/scripts/talnet-ip.py "$n" 2>/dev/null || true)
+            if [ -z "$ep" ]; then continue; fi
+            echo "EXTLIST $n:"; talosctl -n "$ep" -e "$ep" get extensions 2>&1 | awk 'NR>1{print $(NF-1)}' | sort -u | tr '\n' ',' ; echo
+          done
           echo '=== storage-diag ==='
           kubectl -n local-path-storage get pods -o wide || true
           kubectl get pvc -A || true
