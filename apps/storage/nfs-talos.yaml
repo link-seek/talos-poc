@@ -1,0 +1,87 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nfs
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nfs-provisioner
+  namespace: nfs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: nfs-provisioner-runner
+rules:
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get","list","watch"]
+- apiGroups: [""]
+  resources: ["persistentvolumes"]
+  verbs: ["get","list","watch","create","delete","patch"]
+- apiGroups: [""]
+  resources: ["persistentvolumeclaims"]
+  verbs: ["get","list","watch","update"]
+- apiGroups: ["storage.k8s.io"]
+  resources: ["storageclasses"]
+  verbs: ["get","list","watch"]
+- apiGroups: [""]
+  resources: ["events"]
+  verbs: ["create","update","patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: run-nfs-provisioner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: nfs-provisioner-runner
+subjects:
+- kind: ServiceAccount
+  name: nfs-provisioner
+  namespace: nfs
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nfs-provisioner
+  namespace: nfs
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: nfs-provisioner}}
+  template:
+    metadata: {labels: {app: nfs-provisioner}}
+    spec:
+      serviceAccountName: nfs-provisioner
+      imagePullSecrets: [{name: swr-pull}]
+      containers:
+      - name: nfs-provisioner
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/nfs-provisioner@sha256:63d5e04551ec8b5aae83b6f35938ca5ddc50a88d85492d9731810c31591fa4c9
+        env:
+        - {name: PROVISIONER_NAME, value: "link-seek/nfs-omnara"}
+        - {name: NFS_SERVER, value: "100.100.246.95"}
+        - {name: NFS_PATH, value: "/data/nfs"}
+        volumeMounts:
+        - {name: nfs-client-root, mountPath: /persistentvolumes}
+        resources: {limits: {cpu: 500m, memory: 256Mi}, requests: {cpu: 50m, memory: 64Mi}}
+      volumes:
+      - name: nfs-client-root
+        nfs: {server: 100.100.246.95, path: /data/nfs}
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: nfs-talos
+provisioner: link-seek/nfs-omnara
+parameters:
+  archiveOnDelete: "false"
+mountOptions: ["nfsvers=4.1"]
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
