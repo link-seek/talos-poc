@@ -313,4 +313,200 @@ jobs:
         run: |
           kubectl -n omnara get pods -o wide || true
           kubectl -n omnara describe pods | tail -120 || true
+          kubectl -n omnara logs deploy/api --tail=80 || true            lhcheck)
+              kubectl get ns longhorn-system -o jsonpath="NSLABELS={.metadata.labels}{\"\n\"}" 2>&1
+              kubectl -n longhorn-system get events --field-selector reason=FailedCreate --sort-by=.lastTimestamp 2>&1 | tail -2
+              kubectl -n longhorn-system get pods -o wide 2>&1 | grep -E "longhorn-manager|NAME"
+              ;;
+            longhorn)
+              LHV="$(curl -s https://api.github.com/repos/longhorn/longhorn/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name","v1.8.1"))')"
+              echo "longhorn version: $LHV"
+              kubectl apply -f "https://raw.githubusercontent.com/longhorn/longhorn/${LHV}/deploy/longhorn.yaml"
+              sleep 20
+              kubectl -n longhorn-system get pods -o wide 2>&1 | sed -n '1,40p' || true
+              ;;
+            verify)
+              CPE="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+              for n in host-192-168-1-76 talos-nh6-3nd talos-dxp-hrb talos-edk-lpt; do
+                ep="$(python3 talos/scripts/talnet-ip.py "$n" 2>/dev/null || true)"
+                echo "EXT|$n|$(talosctl -n "$ep" -e "$CPE" get extensions 2>/dev/null | awk 'NR>1{printf "%s ",$(NF-1)}')"
+              done
+              kubectl get nodes 2>&1 | sed -n '1,8p'
+              ;;
+            cleanup)
+              echo cleanup
+              ;;
+          esac
+      - name: ensure secrets
+        if: ${{ env.MODE == 'apply' }}
+        run: |
+          set -euo pipefail
+          kubectl get ns omnara >/dev/null 2>&1 || kubectl create namespace omnara
+          if ! kubectl -n omnara get secret omnara-env >/dev/null 2>&1; then
+            POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+            BLOB_SECRET="$(openssl rand -hex 24)"
+            SIGNING_KEY="$(openssl rand -base64 32 | tr -d '\n')"
+            ENC_KEY="$(openssl rand -base64 32 | tr -d '\n')"
+            KEY_ID="poc-$(date -u +%Y-%m-%d)"
+            ENC_KEYS="$(python3 -c 'import json,sys;print(json.dumps({sys.argv[1]:sys.argv[2]}))' "$KEY_ID" "$ENC_KEY")"
+            kubectl -n omnara create secret generic omnara-env \
+              --from-literal=POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
+              --from-literal=BLOB_SECRET="$BLOB_SECRET" \
+              --from-literal=SKILL_DOWNLOAD_SIGNING_KEY="$SIGNING_KEY" \
+              --from-literal=SECRET_ENCRYPTION_KEYS="$ENC_KEYS" \
+              --from-literal=SECRET_ENCRYPTION_ACTIVE_KEY_ID="$KEY_ID"
+            echo "created omnara-env"
+          fi
+          if ! kubectl -n omnara get secret swr-pull >/dev/null 2>&1; then
+            AUTH="$(printf '%s:%s' "$SWR_LOGIN_USER" "$SWR_LOGIN_PASS" | base64 -w0)"
+            printf '{"auths":{"swr.cn-north-9.myhuaweicloud.com":{"auth":"%s"}}}' "$AUTH" > /tmp/dockerconfig.json
+            kubectl -n omnara create secret generic swr-pull --type=kubernetes.io/dockerconfigjson \
+              --from-file=.dockerconfigjson=/tmp/dockerconfig.json
+            rm -f /tmp/dockerconfig.json
+            echo "created swr-pull"
+          fi
+          # tunnel token 由 cf-omnara-tunnel.yml 写入仓 Secret，这里每次同步（支持轮换）
+          if [ -n "${OMNARA_TUNNEL_TOKEN:-}" ]; then
+            kubectl -n omnara create secret generic omnara-tunnel \
+              --from-literal=token="$OMNARA_TUNNEL_TOKEN" --dry-run=client -o yaml | kubectl apply -f -
+            echo "synced omnara-tunnel"
+          else
+            echo "WARN: OMNARA_TUNNEL_TOKEN 未配置，cloudflared 会因缺 Secret 起不来"
+          fi
+      - name: apply
+        if: ${{ env.MODE == 'apply' }}
+        run: |
+          set -euo pipefail
+          # Job 的 pod 模板不可变：先删已完成的一次性 Job 再重建（rustfs-init/migrate 都幂等）
+          echo 'cleanup-handrolled-storage'
+          kubectl -n omnara delete pod lp-smoke-pod lp-smoke-pod2 --ignore-not-found --force --grace-period=0 2>/dev/null || true
+          kubectl -n omnara delete pvc lp-smoke lp-smoke2 --ignore-not-found 2>/dev/null || true
+          kubectl delete pv pv-omnara-demo --ignore-not-found 2>/dev/null || true
+          kubectl -n local-path-storage delete deploy local-path-provisioner --ignore-not-found 2>/dev/null || true
+          kubectl delete storageclass local-path --ignore-not-found 2>/dev/null || true
+          kubectl delete ns local-path-storage --ignore-not-found --wait=false 2>/dev/null || true
+          kubectl delete clusterrole local-path-provisioner-role --ignore-not-found 2>/dev/null || true
+          kubectl delete clusterrolebinding local-path-provisioner-bind --ignore-not-found 2>/dev/null || true
+          kubectl -n omnara delete deploy litellm-shadow --ignore-not-found 2>/dev/null || true
+          kubectl -n omnara delete cm litellm-shadow-config --ignore-not-found 2>/dev/null || true
+          kubectl -n omnara delete job rustfs-init migrate --ignore-not-found --wait=true --timeout=180s
+          kubectl -n omnara create secret generic litellm-shadow-env --from-literal=OPENCODE_API_KEY="${OPENCODE_API_KEY:-}" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl apply -k apps/omnara
+          kubectl -n gateway delete pod --field-selector=status.phase=Pending --grace-period=0 --force 2>/dev/null || true
+          echo 'cleanup-go-policy-gw'
+          kubectl -n gateway delete deploy go-policy --ignore-not-found --wait=false 2>/dev/null || true
+          kubectl -n gateway delete pods -l app=go-policy --grace-period=0 --force --ignore-not-found 2>/dev/null || true
+          kubectl -n gateway delete pods --field-selector=status.phase=Pending --grace-period=0 --force --ignore-not-found 2>/dev/null || true
+          kubectl apply -f apps/gateway/namespace.yaml
+          kubectl -n omnara get secret swr-pull -o json 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);d['metadata']={'name':'swr-pull','namespace':'gateway'};print(json.dumps(d))" | kubectl apply -f - || true
+          kubectl apply -k apps/gateway
+          echo 'cleanup-nfs'
+          kubectl delete ns nfs storage --ignore-not-found --wait=false 2>/dev/null || true
+          kubectl delete storageclass nfs-talos --ignore-not-found 2>/dev/null || true
+          kubectl delete clusterrole nfs-provisioner-runner --ignore-not-found 2>/dev/null || true
+          kubectl delete clusterrolebinding run-nfs-provisioner --ignore-not-found 2>/dev/null || true
+          echo 'talos-disks'
+          CPE="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -n "$CPE" -e "$CPE" get disks 2>&1 | sed -n '1,30p' || true
+          talosctl -n "$CPE" -e "$CPE" get volumestatus 2>&1 | sed -n '1,15p' || true
+          echo 'carve-vdb'
+          CPE="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          printf 'apiVersion: v1alpha1\nkind: UserVolumeConfig\nname: seaweedfs\nprovisioning:\n  diskSelector:\n    match: "!system_disk"\n  minSize: 380GB\n  maxSize: 500GB\n' > /tmp/uv.yaml
+          talosctl -n "$CPE" -e "$CPE" patch mc --patch @/tmp/uv.yaml --mode=no-reboot 2>&1 | tail -25 || true
+          sleep 6
+          talosctl -n "$CPE" -e "$CPE" get volumestatus 2>&1 | grep -iE 'seaweed|error|ENOSPC|no matching' || true
+          talosctl -n "$CPE" -e "$CPE" get mountstatus 2>&1 | grep -iE 'seaweed|/var/mnt' || true
+          kubectl -n omnara wait --for=condition=complete job/rustfs-init --timeout=600s
+          kubectl -n omnara wait --for=condition=complete job/migrate --timeout=900s
+          for d in postgres redis rustfs api worker maintenance web cloudflared; do
+            kubectl -n omnara rollout status "deploy/$d" --timeout=300s
+          done
+      - name: report
+        run: |
+          set -euo pipefail
+          kubectl -n omnara get pods -o wide
+          kubectl -n omnara get deploy,svc
+          echo 'litellm-shadow-logs'
+          kubectl -n omnara logs deploy/litellm-shadow --tail=25 2>&1 || true
+          kubectl -n omnara exec deploy/litellm-shadow -- python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness',timeout=5).status)" 2>&1 || true
+          echo 'litellm-realcall'
+          kubectl -n omnara exec deploy/litellm-shadow -- python -c "import os,urllib.request,json;k=os.environ['OPENCODE_API_KEY'];r=urllib.request.Request('http://127.0.0.1:4000/v1/models',headers={'Authorization':'Bearer '+k});print('models',urllib.request.urlopen(r,timeout=15).status)" 2>&1 || true
+          kubectl -n omnara exec deploy/litellm-shadow -- python -c "import os,urllib.request,json;k=os.environ['OPENCODE_API_KEY'];b=json.dumps({'model':'big-pickle','messages':[{'role':'user','content':'say ok'}],'max_tokens':8}).encode();r=urllib.request.Request('http://127.0.0.1:4000/v1/chat/completions',data=b,headers={'Authorization':'Bearer '+k,'Content-Type':'application/json'});print('chat',urllib.request.urlopen(r,timeout=60).status)" 2>&1 | tail -3 || true
+          echo 'gopolicy-realcall'
+          echo -n 'gopolicy_models='; curl -s -m20 -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer ${OPENCODE_API_KEY:-}" http://100.127.163.22:30402/v1/models || true
+          kubectl -n omnara get pods -l app=go-policy-talos-tokyo -o wide || true
+          echo 'incluster-gopolicy-test'
+          kubectl -n omnara exec deploy/litellm-shadow -- python -c "import os,urllib.request;r=urllib.request.Request('http://go-policy-talos-tokyo:14002/v1/models',headers={'Authorization':'Bearer '+os.environ['OPENCODE_API_KEY']});print('gp_models_incluster',urllib.request.urlopen(r,timeout=25).status)" 2>&1 | tail -3 || true
+          echo 'gp76-egress-test'
+          kubectl -n omnara exec deploy/litellm-shadow -- python -c "import os,urllib.request;r=urllib.request.Request('http://go-policy-talos-tokyo:14002/v1/models',headers={'Authorization':'Bearer '+os.environ['OPENCODE_API_KEY']});print('gp76_models',urllib.request.urlopen(r,timeout=25).status)" 2>&1 | tail -4 || true
+          kubectl -n omnara get pods -l app=go-policy-talos-tokyo -o wide || true
+          echo 'gp-hostnet-diag'
+          kubectl -n omnara logs deploy/go-policy-talos-tokyo --tail=40 2>&1 || true
+          kubectl -n omnara get pod -l app=go-policy-talos-tokyo -o wide || true
+          echo 'squid-reach-test'
+          kubectl -n omnara exec deploy/litellm-shadow -- python -c "import os,urllib.request;h=urllib.request.ProxyHandler({'https':'http://100.73.221.121:3128','http':'http://100.73.221.121:3128'});o=urllib.request.build_opener(h);r=urllib.request.Request('https://opencode.ai/zen/go/v1/models',headers={'Authorization':'Bearer '+os.environ['OPENCODE_API_KEY']});print('squid_models_via76',o.open(r,timeout=25).status)" 2>&1 | tail -3 || true
+          kubectl -n gateway logs deploy/go-policy --tail=8 2>&1 || true
+          echo 'gw-precise-diag'
+          kubectl -n gateway get deploy go-policy -o wide 2>&1 || true
+          kubectl -n gateway get rs 2>&1 || true
+          echo pod_count=$(kubectl -n gateway get pods --no-headers 2>/dev/null | wc -l)
+          kubectl -n gateway get pods --no-headers 2>/dev/null | awk '{print $2, $3}' | sort | uniq -c | head -10 || true
+          P=$(kubectl -n gateway get pods -o name 2>/dev/null | head -1); echo "diagpod=$P"; kubectl -n gateway describe $P 2>&1 | grep -iE 'reason|message|state|laststate|exit|error|forbidden|violat' | head -20 || true
+          kubectl -n gateway logs deploy/go-policy --tail=15 2>&1 || true
+          echo 'hw69-reach-test'
+          kubectl -n gateway exec deploy/litellm-prod -- python -c "import urllib.request;print('to_hw69', urllib.request.urlopen('http://100.93.119.21:18080/infisical-pg.sql',timeout=12).status)" 2>&1 | tail -3 || true
+          echo 'gateway-diag'
+          kubectl -n gateway get pods -o wide 2>&1 || true
+          kubectl -n gateway logs deploy/go-policy --tail=20 2>&1 || true
+          echo '=== gopods ==='
+          echo '=== nodes ==='
+          kubectl get nodes -o wide || true
+          kubectl get nodes --show-labels | cut -c1-160 || true
+          echo 'sc-pv-summary'
+          kubectl get sc 2>&1 || true
+          kubectl get pv 2>&1 || true
+          kubectl -n local-path-storage get deploy,pods -o wide 2>&1 || true
+          echo 'lpp-config-diag'
+          kubectl -n local-path-storage get deploy local-path-provisioner -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}{.spec.template.spec.volumes}{"\n"}{.spec.template.spec.containers[0].volumeMounts}{"\n"}' 2>&1 || true
+          echo '-- cm keys --'; kubectl -n local-path-storage get cm local-path-config -o jsonpath='{.data}' 2>&1 | head -c 1500; echo
+          echo '-- prev log --'; kubectl -n local-path-storage logs deploy/local-path-provisioner --previous --tail=15 2>&1 || true
+          echo 'talos-diskdiag'
+          for n in host-192-168-1-76 talos-nh6-3nd talos-dxp-hrb talos-edk-lpt; do
+            ep=$(python3 talos/scripts/talnet-ip.py "$n" 2>/dev/null || true)
+            echo "== $n ep=$ep =="
+            if [ -z "$ep" ]; then continue; fi
+            echo '--disks--'; talosctl -n "$ep" -e "$ep" get disks 2>&1 | sed -n '1,12p'
+            echo '--extensions--'; (talosctl -n "$ep" -e "$ep" get extensions 2>&1 || talosctl -n "$ep" -e "$ep" get systemextensions 2>&1) | sed -n '1,30p'
+            echo '--volumes--'; talosctl -n "$ep" -e "$ep" get volumestatus 2>&1 | sed -n '1,10p'
+          done
+          echo 'lh-audit'
+          kubectl get nodes -L topology.kubernetes.io/region,kubernetes.io/arch --no-headers 2>&1 || true
+          for n in host-192-168-1-76 talos-nh6-3nd talos-dxp-hrb talos-edk-lpt; do
+            ep=$(python3 talos/scripts/talnet-ip.py "$n" 2>/dev/null || true)
+            if [ -z "$ep" ]; then continue; fi
+            echo "EXTLIST $n:"; talosctl -n "$ep" -e "$ep" get extensions 2>&1 | awk 'NR>1{print $(NF-1)}' | sort -u | tr '\n' ',' ; echo
+          done
+          echo '=== storage-diag ==='
+          kubectl -n local-path-storage get pods -o wide || true
+          kubectl get pvc -A || true
+          kubectl -n omnara describe pod lp-smoke-pod | tail -25 || true
+          kubectl -n omnara get events --sort-by=.lastTimestamp | tail -12 || true
+          echo '=== lpp-logs ==='
+          kubectl -n local-path-storage describe pod -l app=local-path-provisioner | tail -30 || true
+          kubectl -n local-path-storage logs deploy/local-path-provisioner --tail=30 --previous 2>/dev/null || kubectl -n local-path-storage logs deploy/local-path-provisioner --tail=30 || true
+          kubectl -n omnara get jobs
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          kubectl -n omnara get deploy cloudflared -o wide || true
+          curl -fsS -o /dev/null -w 'api /install/omnarad.sh -> %{http_code}\n' \
+            "http://${CP_EP}:30080/install/omnarad.sh" || true
+          for u in https://omnara.xieyucheng.top/healthz https://omnara.xieyucheng.top/; do
+            curl -sS -o /dev/null -m 15 -w "public $u -> %{http_code} (%{time_total}s)\n" "$u" || true
+          done
+          kubectl -n omnara logs deploy/api --tail=5 | tail -5 > /tmp/api-tail.log || true
+          cat /tmp/api-tail.log >> "$GITHUB_STEP_SUMMARY" || true
+      - name: dump diagnostics on failure
+        if: failure()
+        run: |
+          kubectl -n omnara get pods -o wide || true
+          kubectl -n omnara describe pods | tail -120 || true
           kubectl -n omnara logs deploy/api --tail=80 || true
