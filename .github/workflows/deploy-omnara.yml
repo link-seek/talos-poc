@@ -108,12 +108,10 @@ jobs:
               kubectl get nodes -o wide
               ;;
             kdiag)
-              echo "== vpol =="; kubectl get validatingpolicies -A 2>&1 | sed -n "1,20p" || true
-              echo "== cpol =="; kubectl get clusterpolicies 2>&1 | sed -n "1,20p" || true
-              echo "== lh-ns labels =="; kubectl get ns longhorn-system -o jsonpath="{.metadata.labels}" 2>&1; echo
-              echo "== lh pods =="; kubectl -n longhorn-system get pods -o wide 2>&1 | sed -n "1,15p" || true
-              echo "== lh deploy =="; kubectl -n longhorn-system get deploy 2>&1 || true
-              echo "== omnara =="; kubectl -n omnara get pods 2>&1 | sed -n "1,12p" || true
+              echo "== disallow-privileged yaml =="; kubectl get validatingpolicies.kyverno.io disallow-privileged -o yaml 2>&1 | sed -n "1,90p" || true
+              echo "== matchConstraints others =="; for p in disallow-host-namespaces disallow-host-path disallow-latest-tag require-resources restrict-image-registries; do echo "-- $p"; kubectl get validatingpolicies.kyverno.io $p -o jsonpath="{.spec.matchConstraints}{\"\n\"}" 2>&1; done
+              echo "== exception crds =="; kubectl get crd 2>&1 | grep -i exception || true
+              echo "== existing exceptions =="; kubectl get policyexceptions -A 2>&1 | sed -n "1,15p" || true
               ;;
             longhorn)
               LHV="$(curl -s https://api.github.com/repos/longhorn/longhorn/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name","v1.8.1"))')"
