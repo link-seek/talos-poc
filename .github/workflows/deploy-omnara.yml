@@ -118,6 +118,9 @@ jobs:
           set -euo pipefail
           kubectl -n omnara get pods -o wide
           kubectl -n omnara get deploy,svc
+          echo 'litellm-shadow-logs'
+          kubectl -n omnara logs deploy/litellm-shadow --tail=25 2>&1 || true
+          kubectl -n omnara exec deploy/litellm-shadow -- python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness',timeout=5).status)" 2>&1 || true
           echo '=== nodes ==='
           kubectl get nodes -o wide || true
           kubectl get nodes --show-labels | cut -c1-160 || true
