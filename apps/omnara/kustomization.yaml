@@ -17,8 +17,5 @@ resources:
   - app.yaml
   - ingress.yaml
   - tunnel.yaml
-  - storage-localpath.yaml
-  - storage-smoke.yaml
   - stateless-opendesign.yaml
   - stateless-gopolicy-tokyo.yaml
-  - litellm-shadow.yaml
