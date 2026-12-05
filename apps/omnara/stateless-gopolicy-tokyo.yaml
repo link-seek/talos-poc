@@ -10,7 +10,7 @@ spec:
     metadata: {labels: {app: go-policy-talos-tokyo}}
     spec:
       imagePullSecrets: [{name: swr-pull}]
-      nodeName: talos-nh6-3nd
+      nodeName: host-192-168-1-76
       containers:
       - name: proxy
         image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-go-policy@sha256:f7aca863f48b3e60e3fa8352a24c9dcec57cc4916a28c56853b7cfb27bccc652
