@@ -14,7 +14,7 @@ on:
       stage:
         description: "ops stage"
         type: choice
-        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx, lhcheck, lhfinish, lhfix, lhfix2, polfix, lhup]
+        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag, lhx, lhcheck, lhfinish, lhfix, lhfix2, polfix, lhup, lhtest]
         default: none
       node:
         description: "node for upgrade"
@@ -169,6 +169,21 @@ jobs:
               echo "LH:sc|$(kubectl get sc --no-headers 2>&1 | tr '\n' ';')"
               echo "LH:fce|$(kubectl -n longhorn-system get events --field-selector reason=FailedCreate --sort-by=.lastTimestamp 2>&1 | tail -1)"
               echo "LH:alllh|$(kubectl -n longhorn-system get pods --no-headers 2>&1 | tr '\n' ';')"
+              ;;
+            lhtest)
+              kubectl create ns lhtest --dry-run=client -o yaml | kubectl apply -f - >/dev/null 2>&1 || true
+              kubectl label ns lhtest pod-security.kubernetes.io/enforce=privileged --overwrite >/dev/null 2>&1 || true
+              kubectl -n lhtest get secret swr-pull >/dev/null 2>&1 || kubectl -n omnara get secret swr-pull -o json 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);d['metadata']={'name':'swr-pull','namespace':'lhtest'};print(json.dumps(d))" | kubectl apply -f - >/dev/null 2>&1 || true
+              kubectl apply -f apps/storage/longhorn-smoke.yaml 2>&1 | tail -8
+              kubectl -n lhtest wait --for=jsonpath='{.status.phase}'=Bound pvc/lh-rwo --timeout=150s 2>&1 || true
+              kubectl -n lhtest wait --for=jsonpath='{.status.phase}'=Bound pvc/lh-rwx --timeout=150s 2>&1 || true
+              kubectl -n lhtest wait --for=condition=Ready pod/rwo-pod --timeout=200s 2>&1 || true
+              kubectl -n lhtest wait --for=condition=Ready pod/rwx-pod --timeout=200s 2>&1 || true
+              echo "LH:pvc|$(kubectl -n lhtest get pvc --no-headers 2>&1 | tr '\n' ';')"
+              echo "LH:pod|$(kubectl -n lhtest get pods --no-headers 2>&1 | tr '\n' ';')"
+              echo "LH:rwo|$(kubectl -n lhtest exec rwo-pod -- cat /data/ok 2>&1 || true)"
+              echo "LH:rwx|$(kubectl -n lhtest exec rwx-pod -- cat /data/ok 2>&1 || true)"
+              echo "LH:lhnode|$(kubectl -n longhorn-system get nodes.longhorn.io --no-headers 2>&1 | tr '\n' ';')"
               ;;
             longhorn)
               LHV="$(curl -s https://api.github.com/repos/longhorn/longhorn/releases/latest | python3 -c 'import json,sys;print(json.load(sys.stdin).get("tag_name","v1.8.1"))')"
