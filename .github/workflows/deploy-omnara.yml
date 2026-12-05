@@ -164,6 +164,10 @@ jobs:
           echo '=== nodes ==='
           kubectl get nodes -o wide || true
           kubectl get nodes --show-labels | cut -c1-160 || true
+          echo 'sc-pv-summary'
+          kubectl get sc 2>&1 || true
+          kubectl get pv 2>&1 || true
+          kubectl -n local-path-storage get deploy,pods -o wide 2>&1 || true
           echo '=== storage-diag ==='
           kubectl -n local-path-storage get pods -o wide || true
           kubectl get pvc -A || true
