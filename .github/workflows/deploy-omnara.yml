@@ -14,7 +14,7 @@ on:
       stage:
         description: "ops stage"
         type: choice
-        options: [none, mirror, upgrade, longhorn, verify, cleanup]
+        options: [none, mirror, upgrade, longhorn, verify, cleanup, kdiag]
         default: none
       node:
         description: "node for upgrade"
