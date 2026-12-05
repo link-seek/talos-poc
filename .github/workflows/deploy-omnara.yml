@@ -140,6 +140,10 @@ jobs:
           echo 'gp-hostnet-diag'
           kubectl -n omnara logs deploy/go-policy-talos-tokyo --tail=40 2>&1 || true
           kubectl -n omnara get pod -l app=go-policy-talos-tokyo -o wide || true
+          echo 'gateway-diag'
+          kubectl -n gateway get pods -o wide 2>&1 || true
+          kubectl -n gateway logs deploy/go-policy --tail=20 2>&1 || true
+          echo '=== gopods ==='
           echo '=== nodes ==='
           kubectl get nodes -o wide || true
           kubectl get nodes --show-labels | cut -c1-160 || true
