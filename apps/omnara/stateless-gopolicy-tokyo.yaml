@@ -11,7 +11,7 @@ spec:
     spec:
       imagePullSecrets: [{name: swr-pull}]
       nodeSelector:
-        kubernetes.io/hostname: talos-nh6-3nd
+        kubernetes.io/arch: amd64
       containers:
       - name: proxy
         image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-go-policy@sha256:f7aca863f48b3e60e3fa8352a24c9dcec57cc4916a28c56853b7cfb27bccc652
