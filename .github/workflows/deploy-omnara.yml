@@ -104,7 +104,7 @@ jobs:
               esac
               echo "== pre extensions =="; talosctl -n "$EP" -e "$EP" get extensions 2>&1 | awk 'NR>1{print $(NF-1)}' | sort -u | tr '\n' ',' ; echo
               echo "== upgrade $NODE -> $IMG =="
-              talosctl -n "$EP" -e "$EP" upgrade --image "$IMG" --wait --timeout=25m
+              CPE="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"; talosctl -e "$CPE" -n "$EP" upgrade --image "$IMG" --wait --timeout=25m
               echo "== post extensions =="; talosctl -n "$EP" -e "$EP" get extensions 2>&1 | awk 'NR>1{print $(NF-1)}' | sort -u | tr '\n' ',' ; echo
               kubectl get nodes -o wide
               ;;
