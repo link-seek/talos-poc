@@ -118,6 +118,9 @@ jobs:
           set -euo pipefail
           kubectl -n omnara get pods -o wide
           kubectl -n omnara get deploy,svc
+          echo '=== nodes ==='
+          kubectl get nodes -o wide || true
+          kubectl get nodes --show-labels | cut -c1-160 || true
           echo '=== storage-diag ==='
           kubectl -n local-path-storage get pods -o wide || true
           kubectl get pvc -A || true
