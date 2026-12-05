@@ -20,3 +20,4 @@ resources:
   - storage-localpath.yaml
   - storage-smoke.yaml
   - stateless-opendesign.yaml
+  - stateless-gopolicy-tokyo.yaml
