@@ -74,16 +74,14 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'cdiag3') }}
+        if: ${{ contains(inputs.stage, 'cogfix') }}
         run: |
           set -euo pipefail
-          echo "LH:brkev|$(kubectl -n cognee-trial describe pod -l app=cognee-token-broker 2>&1 | grep -iE 'Failed to pull|Back-off pulling|manifest|unauthorized|authentication|no such host|dial tcp|not found' | tail -6 | tr '\n' ';')"
-          echo "LH:brkstate|$(kubectl -n cognee-trial get pod -l app=cognee-token-broker -o jsonpath='{.items[0].status.containerStatuses[0].state}' 2>&1)"
-          echo "LH:brklast|$(kubectl -n cognee-trial get pod -l app=cognee-token-broker -o jsonpath='{.items[0].status.containerStatuses[0].lastState}' 2>&1)"
-          echo "LH:cgpull|$(kubectl -n cognee-trial describe pod -l app=cognee 2>&1 | grep -iE 'Pulling|Pulled|Failed to pull|Back-off|manifest|unauthor' | tail -8 | tr '\n' ';')"
-          echo "LH:cgstat|$(kubectl -n cognee-trial get pod -l app=cognee -o jsonpath='{range .items[0].status.containerStatuses[*]}{.name}:{.state.waiting.reason}/{.state.running.startedAt};{end}' 2>&1)"
-          echo "LH:pullsec|$(kubectl -n cognee-trial get secret swr-pull -o jsonpath='{.type}' 2>&1)"
-          echo "LH:nodeimg|$(kubectl get nodes -o wide --no-headers 2>&1 | awk '{print $1}' | tr '\n' ',')"
+          kubectl apply -f apps/storage/cognee-talos.yaml 2>&1 | tail -8
+          kubectl -n cognee-trial rollout status deploy/cognee-token-broker --timeout=180s 2>&1 | tail -1 || true
+          echo "LH:pods|$(kubectl -n cognee-trial get pods -o wide --no-headers 2>&1 | tr '\n' ';')"
+          echo "LH:api|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=15); c.request('GET','/health'); r=c.getresponse(); print('API',r.status,r.read()[:100])" 2>&1 | tr '\n' ';')"
+          echo "LH:broker|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee-token-broker.cognee-trial.svc.cluster.local',8787,timeout=15); c.request('GET','/health'); r=c.getresponse(); print('BR',r.status,r.read()[:100])" 2>&1 | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
