@@ -74,23 +74,19 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'ocdeploy') }}
+        if: ${{ contains(inputs.stage, 'octunnel') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
+          OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "=== apply opencode deployments ==="
-          kubectl apply -f apps/storage/opencode-deploy.yaml 2>&1 | tail -20
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do
-            echo "=== rollout $ns ==="
-            kubectl -n $ns rollout status deploy/opencode --timeout=600s 2>&1 | tail -1 || true
-          done
-          echo "LH:pods|$(kubectl get pods -A -o wide --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)' | grep -v browserless | awk '{print $1"/"$2"="$3"@"$8}' | tr '\n' ';')"
-          echo "LH:notready|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)' | grep -v browserless | awk '$3!="Running"||$2!~/\//{print $1"/"$2}' | tr '\n' ';')"
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do
-            echo "LH:http_$ns|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('opencode.$ns.svc.cluster.local',4097,timeout=15); c.request('GET','/'); r=c.getresponse(); print('S',r.status,r.getheader('server') or '',len(r.read()))" 2>&1 | tr '\n' ';')"
-          done
-          echo "LH:errs|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)' | grep -v browserless | awk '{print $1"/"$2}' | while read x; do ns=${x%/*}; p=${x#*/}; echo -n "$ns:"; kubectl -n $ns get pod $p -o jsonpath='{range .status.containerStatuses[*]}{.name}={.ready},{.restartCount};{end}' 2>/dev/null; echo -n ' '; done | tr '\n' ';')"
+          echo "::add-mask::$OCTOK"
+          [ -n "$OCTOK" ] || { echo "FATAL no tunnel token"; exit 1; }
+          kubectl -n gateway create secret generic opencode-tunnel --from-literal=token="$OCTOK" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl apply -f apps/gateway/opencode-tunnel-deploy.yaml 2>&1 | tail -5
+          kubectl -n gateway rollout status deploy/opencode-cloudflared --timeout=200s 2>&1 | tail -1 || true
+          echo "LH:pods|$(kubectl -n gateway get pods -l app=opencode-cloudflared -o wide --no-headers 2>&1 | tr '\n' ';')"
+          echo "LH:log|$(kubectl -n gateway logs -l app=opencode-cloudflared --tail=40 2>&1 | grep -iE 'registered tunnel connection|connection|error|unauthor|failed' | tail -4 | sed 's/[0-9T:.-]*Z//' | cut -c1-160 | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
