@@ -74,40 +74,13 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'vdbprov2') }}
+        if: ${{ contains(inputs.stage, 'uvapply') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
           N=100.127.163.22
-          echo "=== 1) wipe vdb (poll completion) ==="
-          kubectl -n longhorn-system delete pod vdb-wipe --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
-          cat <<'YAML' | kubectl apply -f -
-          apiVersion: v1
-          kind: Pod
-          metadata: {name: vdb-wipe, namespace: longhorn-system}
-          spec:
-            restartPolicy: Never
-            nodeName: host-192-168-1-76
-            containers:
-            - name: w
-              image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","set -x; umount /dev/vdb 2>/dev/null; wipefs -a /dev/vdb 2>&1; dd if=/dev/zero of=/dev/vdb bs=1M count=8 conv=fsync 2>/dev/null; wipefs -a /dev/vdb 2>&1; echo WIPED; (blkid /dev/vdb || echo NOFS); sleep 30"]
-              securityContext: {privileged: true, runAsUser: 0, runAsGroup: 0}
-              volumeMounts: [{name: dev, mountPath: /dev}]
-            volumes: [{name: dev, hostPath: {path: /dev}}]
-          YAML
-          for i in $(seq 1 40); do
-            ph=$(kubectl -n longhorn-system get pod vdb-wipe -o jsonpath='{.status.phase}' 2>/dev/null || true)
-            echo "wipe-phase=$ph"
-            case "$ph" in Succeeded|Failed) break;; esac
-            sleep 4
-          done
-          echo "LH:wipe|$(kubectl -n longhorn-system logs vdb-wipe 2>&1 | tr '\n' ';')"
-          kubectl -n longhorn-system delete pod vdb-wipe --grace-period=0 --force >/dev/null 2>&1 || true
-          echo "LH:vdb-after-wipe|$(talosctl -e $N -n $N get discoveredvolumes 2>&1 | grep -E 'vdb' | tr '\n' ';')"
-          echo "=== 2) apply UserVolumeConfig longhorn ==="
           cat > /tmp/u-longhorn.yaml <<'EOF'
           apiVersion: v1alpha1
           kind: UserVolumeConfig
@@ -118,9 +91,13 @@ jobs:
             filesystemSpec:
               type: xfs
           EOF
-          echo "--- apply attempt ---"
-          talosctl -e $N -n $N apply-config --config-patch @/tmp/u-longhorn.yaml --mode=no-reboot 2>&1 | tail -12 || echo "APPLY_RC=$?"
-          echo "=== 3) wait volume ready (<=5min) ==="
+          echo "=== help: apply-config patch flags ==="
+          talosctl apply-config --help 2>&1 | grep -iE 'config-patch|--file|mode' | head
+          echo "=== try1: talosctl patch machineconfig --patch @file ==="
+          talosctl -e $N -n $N patch machineconfig --patch @/tmp/u-longhorn.yaml --mode=no-reboot 2>&1 | tail -15 || echo "RC1=$?"
+          echo "=== volumeconfig present? ==="
+          talosctl -e $N -n $N get volumeconfig 2>&1 | grep -iE 'longhorn|seaweed' || echo "none"
+          echo "=== wait volume ready (<=5min) ==="
           for i in $(seq 1 38); do
             ST=$(talosctl -e $N -n $N get volumestatus u-longhorn -o jsonpath='{.spec.phase}' 2>/dev/null || true)
             EM=$(talosctl -e $N -n $N get volumestatus u-longhorn -o jsonpath='{.spec.errorMessage}' 2>/dev/null || true)
@@ -129,7 +106,7 @@ jobs:
             sleep 8
           done
           echo "LH:uv|$(talosctl -e $N -n $N get volumestatus u-longhorn -o yaml 2>&1 | grep -E 'phase:|errorMessage:|location:|size:|targetPath' | tr '\n' ';')"
-          echo "LH:mounts|$(talosctl -e $N -n $N get mounts 2>&1 | grep -iE 'longhorn' | tr '\n' ';')"
+          echo "LH:mounts|$(talosctl -e $N -n $N get mounts 2>&1 | grep -iE 'longhorn|vdb' | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
