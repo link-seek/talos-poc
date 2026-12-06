@@ -74,23 +74,36 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'infisBoot2') }}
+        if: ${{ contains(inputs.stage, 'erpDeploy') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
-          set +e
-          echo "LH:boot|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python3 -c "import http.client as H,json
-          c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=25)
-          b=json.dumps({'email':'admin@talos.local','password':'Admin#Passw0rd2026','firstName':'admin','lastName':'ops','organization':'xieyucheng'}).encode()
-          c.request('POST','/api/v1/admin/bootstrap',body=b,headers={'Content-Type':'application/json'});r=c.getresponse();print('BOOT',r.status,r.read().decode()[:250])" 2>&1 | tr '\n' ';' | cut -c1-600)"
-          echo "LH:login|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python3 -c "import http.client as H,json
-          c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=25)
-          b=json.dumps({'email':'admin@talos.local','password':'Admin#Passw0rd2026'}).encode()
-          c.request('POST','/api/v3/auth/login',body=b,headers={'Content-Type':'application/json','User-Agent':'infisical-cli'});r=c.getresponse();t=r.read().decode()
-          try:
-           j=json.loads(t);print('LOGIN',r.status,'token?', 'token' in j, 'keys', list(j.keys())[:6])
-          except Exception: print('LOGIN',r.status,t[:200])" 2>&1 | tr '\n' ';' | cut -c1-500)"
+          set -euo pipefail
+          NS=erpnext
+          echo "=== core (ns/sa/cm/pvc) ==="
+          kubectl apply -f apps/storage/erp-core.yaml 2>&1 | tail -8
+          kubectl -n gateway get secret swr-pull -o json | python3 -c "import sys,json;d=json.load(sys.stdin);d['metadata']={'name':'swr-pull','namespace':'erpnext'};print(json.dumps(d))" | kubectl apply -f -
+          MYSQL=$(openssl rand -hex 16); ADMIN=$(openssl rand -hex 12)
+          kubectl -n $NS create secret generic erpnext --from-literal=mariadb-root-password="$MYSQL" --from-literal=admin-password="$ADMIN" --dry-run=client -o yaml | kubectl apply -f -
+          echo "=== mariadb ==="
+          kubectl apply -f apps/storage/erp-mariadb.yaml 2>&1 | tail -6
+          kubectl -n $NS rollout status sts/erpnext-mariadb-sts --timeout=300s 2>&1 | tail -1 || true
+          echo "=== redis ==="
+          kubectl apply -f apps/storage/erp-redis.yaml 2>&1 | tail -6
+          for d in erpnext-redis-cache erpnext-redis-queue; do kubectl -n $NS rollout status deploy/$d --timeout=180s 2>&1 | tail -1 || true; done
+          echo "=== jobs (conf-bench -> create-site) ==="
+          kubectl apply -f apps/storage/erp-jobs.yaml 2>&1 | tail -6
+          kubectl -n $NS wait --for=condition=complete job/erpnext-conf-bench-r3 --timeout=300s 2>&1 | tail -1 || true
+          kubectl -n $NS wait --for=condition=complete job/erpnext-create-site-r5 --timeout=700s 2>&1 | tail -1 || true
+          echo "LH:jobs|$(kubectl -n $NS get jobs --no-headers 2>&1 | awk '{print $1"→"$2}' | tr '\n' ' ')"
+          echo "LH:cslog|$(kubectl -n $NS logs job/erpnext-create-site-r5 --tail=6 2>&1 | tr '\n' ';' | cut -c1-500)"
+          echo "=== apps ==="
+          kubectl apply -f apps/storage/erp-apps.yaml 2>&1 | tail -14
+          for d in erpnext-gunicorn erpnext-nginx erpnext-socketio erpnext-scheduler erpnext-worker-default erpnext-worker-long erpnext-worker-short; do kubectl -n $NS rollout status deploy/$d --timeout=300s 2>&1 | tail -1 || true; done
+          echo "LH:pods|$(kubectl -n $NS get pods --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}' | tr '\n' ' ')"
+          echo "LH:sites|$(kubectl -n $NS exec deploy/erpnext-gunicorn -- bash -c 'ls /home/frappe/frappe-bench/sites' 2>&1 | tr '\n' ';')"
+          echo "LH:http|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python -c "import http.client as H;c=H.HTTPConnection('erpnext.erpnext.svc.cluster.local',8080,timeout=15);c.request('GET','/');r=c.getresponse();print(r.status,r.getheader('location'),r.read()[:50])" 2>&1 | tr '\n' ' ')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
