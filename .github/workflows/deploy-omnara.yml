@@ -74,21 +74,31 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'aliget') }}
+        if: ${{ contains(inputs.stage, 'aligen2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
-          set -euo pipefail
-          CP=100.127.163.22
-          talosctl -n $CP get mc v1alpha1 -o yaml > /tmp/mc1.yaml 2>/dev/null || true
-          python3 - <<'PY'
-          import base64
-          b=open('/tmp/mc1.yaml','rb').read()
-          print('LH:bytes|%d'%len(b))
-          print('B64RAW:'+base64.b64encode(b).decode())
-          PY
-          echo "LH:done"
+          set -uo pipefail
+          curl -fsSL "https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64" -o /usr/local/bin/sops && chmod +x /usr/local/bin/sops
+          printf '%s' "$SOPS_AGE_KEY" > /tmp/age.key
+          export SOPS_AGE_KEY_FILE=/tmp/age.key
+          export OUT_DIR=out
+          echo "LH:sops|$(sops --version 2>&1 | head -1)"
+          GENOK=0
+          bash ./talos/scripts/gen-configs.sh > /tmp/gen.log 2>&1 && GENOK=1 || GENOK=0
+          echo "LH:genok|$GENOK"
+          echo "--- gen.log tail ---"; tail -25 /tmp/gen.log 2>/dev/null || true
+          echo "LH:files|$(ls out/*.yaml 2>/dev/null | tr '\n' ' ')"
+          if [ -f out/talos-ali-sz.yaml ]; then
+            echo "LH:cfg_bytes|$(wc -c <out/talos-ali-sz.yaml)"
+            echo "LH:validate_retry|"
+            talosctl validate --config out/talos-ali-sz.yaml --mode metal --strict 2>&1 | tail -5 || true
+            echo "B64CFG:$(base64 -w0 out/talos-ali-sz.yaml)"
+          else
+            echo "LH:ERR|no out/talos-ali-sz.yaml"
+          fi
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
