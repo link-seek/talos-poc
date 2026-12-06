@@ -74,15 +74,30 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'bkschema') }}
+        if: ${{ contains(inputs.stage, 'bktestone') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "LH:SNAPSHOT_SPEC|$(kubectl explain snapshots.longhorn.io.spec --recursive 2>&1 | tr '\n' ' ' | cut -c1-700)"
-          echo "LH:SNAPSHOT_STATUS|$(kubectl explain snapshots.longhorn.io.status --recursive 2>&1 | tr '\n' ' ' | cut -c1-300)"
-          echo "LH:BACKUP_SPEC|$(kubectl explain backups.longhorn.io.spec --recursive 2>&1 | tr '\n' ' ' | cut -c1-700)"
+          VOL=pvc-691c3674-4b19-433a-8508-0130330b51cc
+          TS=$(date +%s); SNAP=${VOL}-snap-${TS}; BAK=bak-${TS}
+          kubectl apply -f - <<YAML
+          apiVersion: longhorn.io/v1beta2
+          kind: Snapshot
+          metadata: {name: $SNAP, namespace: longhorn-system}
+          spec: {volume: $VOL, createSnapshot: true}
+          YAML
+          sleep 12
+          echo "LH:snap|$(kubectl -n longhorn-system get snapshots.longhorn.io $SNAP -o jsonpath='{.status.error}|created={.status.creationTime}|cs={.status.checksum}' 2>&1)"
+          kubectl apply -f - <<YAML
+          apiVersion: longhorn.io/v1beta2
+          kind: Backup
+          metadata: {name: $BAK, namespace: longhorn-system}
+          spec: {snapshotName: $SNAP, backupMode: full}
+          YAML
+          for i in $(seq 1 45); do ST=$(kubectl -n longhorn-system get backups.longhorn.io $BAK -o jsonpath='{.status.state}' 2>/dev/null||true); echo "bak$i=$ST"; case "$ST" in Completed|Error) break;; esac; sleep 8; done
+          echo "LH:bak|$(kubectl -n longhorn-system get backups.longhorn.io $BAK -o jsonpath='{.status.state}|{.status.url}|{.status.error}' 2>&1 | cut -c1-350)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
