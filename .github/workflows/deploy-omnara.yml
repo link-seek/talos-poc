@@ -74,30 +74,38 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'bktestone') }}
+        if: ${{ contains(inputs.stage, 'bkall') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          VOL=pvc-691c3674-4b19-433a-8508-0130330b51cc
-          TS=$(date +%s); SNAP=${VOL}-snap-${TS}; BAK=bak-${TS}
-          kubectl apply -f - <<YAML
+          TS=$(date +%s)
+          VOLS="pvc-04127fd4-74a8-48cf-8d5a-89087ba1afb3 pvc-0d10e614-8971-4820-bac9-a9af2c70c075 pvc-329716be-0db3-442f-af35-f87cbe305e82 pvc-618a5c6b-2a7f-4cd9-b6e3-70256a186088 pvc-9ac6a683-0eaf-4b9b-8123-2aa3261079fc pvc-d7d6e7a9-97ef-43b5-b010-c108d65cee4d"
+          echo "TS=$TS"
+          for v in $VOLS; do
+            kubectl apply -f - <<YAML >/dev/null
           apiVersion: longhorn.io/v1beta2
           kind: Snapshot
-          metadata: {name: $SNAP, namespace: longhorn-system}
-          spec: {volume: $VOL, createSnapshot: true}
+          metadata: {name: ${v}-snap-${TS}, namespace: longhorn-system}
+          spec: {volume: $v, createSnapshot: true}
           YAML
-          sleep 12
-          echo "LH:snap|$(kubectl -n longhorn-system get snapshots.longhorn.io $SNAP -o jsonpath='{.status.error}|created={.status.creationTime}|cs={.status.checksum}' 2>&1)"
-          kubectl apply -f - <<YAML
+          done
+          sleep 20
+          for v in $VOLS; do
+            kubectl apply -f - <<YAML >/dev/null
           apiVersion: longhorn.io/v1beta2
           kind: Backup
-          metadata: {name: $BAK, namespace: longhorn-system}
-          spec: {snapshotName: $SNAP, backupMode: full}
+          metadata: {name: ${v}-bak-${TS}, namespace: longhorn-system}
+          spec: {snapshotName: ${v}-snap-${TS}, backupMode: full}
           YAML
-          for i in $(seq 1 45); do ST=$(kubectl -n longhorn-system get backups.longhorn.io $BAK -o jsonpath='{.status.state}' 2>/dev/null||true); echo "bak$i=$ST"; case "$ST" in Completed|Error) break;; esac; sleep 8; done
-          echo "LH:bak|$(kubectl -n longhorn-system get backups.longhorn.io $BAK -o jsonpath='{.status.state}|{.status.url}|{.status.error}' 2>&1 | cut -c1-350)"
+          done
+          for i in $(seq 1 70); do
+            pending=0
+            for v in $VOLS; do st=$(kubectl -n longhorn-system get backups.longhorn.io ${v}-bak-${TS} -o jsonpath='{.status.state}' 2>/dev/null||true); case "$st" in Completed|Error) ;; *) pending=$((pending+1));; esac; done
+            echo "iter$i pending=$pending"; [ "$pending" = "0" ] && break; sleep 12
+          done
+          for v in $VOLS; do echo "LH:$v|$(kubectl -n longhorn-system get backups.longhorn.io ${v}-bak-${TS} -o jsonpath='{.status.state}' 2>&1)"; done
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
