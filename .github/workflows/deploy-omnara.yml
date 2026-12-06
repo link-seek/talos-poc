@@ -74,58 +74,42 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'lhmigrate') }}
+        if: ${{ contains(inputs.stage, 'lhrevert') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          N=100.127.163.22
-          echo "=== 1) scale down longhorn consumers ==="
-          kubectl -n cognee-trial scale deploy/cognee --replicas=0 2>&1 | tail -1
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=0 2>&1 | tail -1; done
-          for ns in cognee-trial opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns wait --for=delete pod --all --timeout=150s 2>&1 | tail -1 || true; done
-          echo "=== 2) wait volumes detached ==="
-          for i in $(seq 1 40); do
-            ATT=$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.status.state}{"\n"}{end}' 2>/dev/null | grep -vc detached || true)
-            echo "attached_count=$ATT"; [ "$ATT" = "0" ] && break; sleep 6
-          done
-          echo "LH:states|$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.state} {end}' 2>&1 | tr '\n' ' ')"
-          echo "=== 3) copy /var/lib/longhorn -> /var/mnt/seaweedfs ==="
-          kubectl -n longhorn-system delete pod lh-copy --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
+          echo "=== REVERT longhorn disk path + default-data-path ==="
+          kubectl -n longhorn-system patch nodes.longhorn.io host-192-168-1-76 --type=merge -p '{"spec":{"disks":{"default-disk-fb0600000000":{"path":"/var/lib/longhorn/"}}}}' 2>&1 | tail -1
+          kubectl -n longhorn-system patch settings.longhorn.io default-data-path --type=merge -p '{"value":"/var/lib/longhorn/"}' 2>&1 | tail -1
+          echo "LH:path|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks.default-disk-fb0600000000.path}' 2>&1)"
+          echo "LH:setting|$(kubectl -n longhorn-system get settings.longhorn.io default-data-path -o jsonpath='{.value}' 2>&1)"
+          echo "LH:states|$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.state}/{.status.robustness} {end}' 2>&1 | tr '\n' ' ')"
+          echo "LH:cogdu|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage; ls /cognee-storage/system/databases|wc -l' 2>&1 | tr '\n' ';')"
+          echo "LH:coghealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=12); c.request('GET','/health'); r=c.getresponse(); print(r.status,r.read()[:60])" 2>&1 | tr '\n' ';')"
+          echo "=== DIAG vdb1 ==="
+          kubectl -n longhorn-system delete pod vdb-diag --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
           cat <<'YAML' | kubectl apply -f -
           apiVersion: v1
           kind: Pod
-          metadata: {name: lh-copy, namespace: longhorn-system}
+          metadata: {name: vdb-diag, namespace: longhorn-system}
           spec:
             restartPolicy: Never
             nodeName: host-192-168-1-76
             containers:
-            - name: c
+            - name: d
               image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","set -e; echo SRC:; du -sh /src; cp -a /src/. /dst/; sync; echo DST:; du -sh /dst; ls -A /dst | head; echo COPIED; sleep 20"]
-              securityContext: {runAsUser: 0, runAsGroup: 0}
-              volumeMounts: [{name: src, mountPath: /src}, {name: dst, mountPath: /dst}]
+              command: ["sh","-c","echo DMESG:; dmesg 2>/dev/null | grep -iE 'xfs|vdb|I/O error|virtio|blk' | tail -15; echo BLKID:; blkid /dev/vdb /dev/vdb1 2>&1; echo XFSINFO:; (command -v xfs_info && xfs_info /dev/vdb1 2>&1 | head -20) || echo 'no xfs_info'; echo DFSEA:; df -h /sea 2>&1; echo LS:; ls -la /sea 2>&1 | head; sleep 10"]
+              securityContext: {privileged: true, runAsUser: 0, runAsGroup: 0}
+              volumeMounts: [{name: dev, mountPath: /dev}, {name: sea, mountPath: /sea}]
             volumes:
-            - {name: src, hostPath: {path: /var/lib/longhorn}}
-            - {name: dst, hostPath: {path: /var/mnt/seaweedfs}}
+            - {name: dev, hostPath: {path: /dev}}
+            - {name: sea, hostPath: {path: /var/mnt/seaweedfs}}
           YAML
-          for i in $(seq 1 70); do ph=$(kubectl -n longhorn-system get pod lh-copy -o jsonpath='{.status.phase}' 2>/dev/null||true); echo "copy-phase=$ph"; case "$ph" in Succeeded|Failed) break;; esac; sleep 6; done
-          echo "LH:copy|$(kubectl -n longhorn-system logs lh-copy 2>&1 | tr '\n' ';' | cut -c1-700)"
-          kubectl -n longhorn-system delete pod lh-copy --grace-period=0 --force >/dev/null 2>&1 || true
-          echo "=== 4) repoint longhorn disk path + default-data-path ==="
-          kubectl -n longhorn-system patch nodes.longhorn.io host-192-168-1-76 --type=merge -p '{"spec":{"disks":{"default-disk-fb0600000000":{"path":"/var/mnt/seaweedfs/"}}}}' 2>&1 | tail -1
-          kubectl -n longhorn-system patch settings.longhorn.io default-data-path --type=merge -p '{"value":"/var/mnt/seaweedfs/"}' 2>&1 | tail -1
-          echo "LH:newpath|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks.default-disk-fb0600000000.path}' 2>&1)"
-          echo "=== 5) scale back up ==="
-          kubectl -n cognee-trial scale deploy/cognee --replicas=1 2>&1 | tail -1
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=1 2>&1 | tail -1; done
-          kubectl -n cognee-trial rollout status deploy/cognee --timeout=300s 2>&1 | tail -1 || true
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns rollout status deploy/opencode --timeout=300s 2>&1 | tail -1 || true; done
-          echo "LH:pods|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)|cognee-' | grep -v browserless | awk '{print $1"/"$2"="$3}'|tr '\n' ' ')"
-          echo "LH:states2|$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.state}/{.status.robustness} {end}' 2>&1 | tr '\n' ' ')"
-          echo "LH:cogdu|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage; ls /cognee-storage/system/databases | wc -l' 2>&1 | tr '\n' ';')"
-          echo "LH:coghealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=12); c.request('GET','/health'); r=c.getresponse(); print(r.status,r.read()[:60])" 2>&1 | tr '\n' ';')"
+          for i in $(seq 1 30); do ph=$(kubectl -n longhorn-system get pod vdb-diag -o jsonpath='{.status.phase}' 2>/dev/null||true); case "$ph" in Succeeded|Failed) break;; esac; sleep 4; done
+          echo "LH:diag|$(kubectl -n longhorn-system logs vdb-diag 2>&1 | tr '\n' ';' | cut -c1-1200)"
+          kubectl -n longhorn-system delete pod vdb-diag --grace-period=0 --force >/dev/null 2>&1 || true
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
