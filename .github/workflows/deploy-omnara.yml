@@ -74,22 +74,14 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'finalstat') }}
+        if: ${{ contains(inputs.stage, 'cpuuse') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "LH:opencode|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)' | grep -v browserless | awk '{print $1"/"$2"="$3"("$4")"}' | tr '\n' ' ')"
-          echo "LH:cognee|$(kubectl -n cognee-trial get pods --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}' | tr '\n' ' ')"
-          echo "LH:browserless|$(kubectl -n gateway get pods -l app=browserless --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}')"
-          echo "LH:gogw|$(kubectl -n gateway get pods --no-headers 2>&1 | grep -E 'go-policy' | awk '{print $1"="$2"("$3")"}' | tr '\n' ' ')"
-          echo "LH:tunnel|$(kubectl -n gateway get pods -l app=opencode-cloudflared --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}' | tr '\n' ' ')"
-          echo "LH:pvc|$(kubectl get pvc -A --no-headers 2>&1 | grep -E 'opencode-(data|work)|cognee-data' | awk '{print $1"/"$2"=" $3}' | tr '\n' ' ')"
-          echo "LH:cogneehealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=10); c.request('GET','/health'); r=c.getresponse(); print(r.status,r.read()[:60])" 2>&1 | tr '\n' ' ')"
-          echo "LH:gogwhealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('opencode-go-policy.gateway.svc.cluster.local',14002,timeout=10); c.request('GET','/health/liveliness'); r=c.getresponse(); print(r.status,r.read()[:40])" 2>&1 | tr '\n' ' ')"
-          echo "LH:node76|$(kubectl describe node host-192-168-1-76 2>&1 | grep -A5 'Allocated resources' | grep -E 'cpu|memory' | tr -s ' ' | tr '\n' ';')"
-          echo "LH:secrets|$(for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns get secret --no-headers 2>/dev/null | awk -v n=$ns '{print n"/"$1}'; done | grep -E 'env|swr-pull' | tr '\n' ' ')"
+          echo "LH:topnode|$(kubectl top nodes 2>&1 | tr '\n' ';')"
+          echo "LH:toppods|$(kubectl top pods -A --sort-by=cpu --no-headers 2>&1 | head -22 | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
