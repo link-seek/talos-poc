@@ -74,16 +74,18 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'bt') }}
+        if: ${{ contains(inputs.stage, 'btpatch') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "LH:crds|$(kubectl get crd -o name 2>&1 | grep -i backup | tr '\n' ' ')"
-          echo "LH:apires|$(kubectl api-resources 2>&1 | grep -i backuptarget | tr -s ' ' | tr '\n' ';')"
-          echo "LH:existing|$(kubectl -n longhorn-system get backuptargets.longhorn.io -o name 2>&1 | tr '\n' ' ')"
-          echo "LH:vers|$(kubectl get crd backuptargets.longhorn.io -o jsonpath='{.spec.versions[*].name}' 2>&1)"
+          echo "LH:before|$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.spec}' 2>&1)"
+          kubectl -n longhorn-system patch backuptargets.longhorn.io default --type=merge -p '{"spec":{"backupTargetURL":"s3://talos-lh-mig-20261206-4f7a@cn-north-9/","credentialSecret":"longhorn-obs-backup","pollInterval":"5m"}}' 2>&1 | tail -3
+          sleep 35
+          echo "LH:after|$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.spec}' 2>&1)"
+          echo "LH:status|$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status}' 2>&1 | cut -c1-400)"
+          echo "LH:logs|$(kubectl -n longhorn-system logs -l app=longhorn-manager --tail=250 2>&1 | grep -iE 'backup|s3|endpoint|credential|denied|error|target' | tail -12 | tr '\n' ';' | cut -c1-1400)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
