@@ -74,7 +74,7 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'btprobe') }}
+        if: ${{ contains(inputs.stage, 'btprobe2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
@@ -95,16 +95,15 @@ jobs:
               env:
               - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: longhorn-obs-backup, key: AWS_ACCESS_KEY_ID}}}
               - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: longhorn-obs-backup, key: AWS_SECRET_ACCESS_KEY}}}
-              - {name: AWS_ENDPOINT, value: "https://obs.cn-north-9.myhuaweicloud.com"}
+              - {name: AWS_ENDPOINT_URL, value: "https://obs.cn-north-9.myhuaweicloud.com"}
               - {name: AWS_REGION, value: cn-north-9}
-              - {name: VIRTUAL_HOSTED_STYLE, value: "false"}
+              - {name: AWS_S3_FORCE_PATH_STYLE, value: "true"}
               volumeMounts: [{name: lh, mountPath: /lh, readOnly: true}]
             volumes:
             - {name: lh, hostPath: {path: /var/lib/longhorn}}
           YAML
           kubectl -n longhorn-system wait --for=condition=Ready pod/btp --timeout=120s 2>&1 | tail -1
-          echo "LH:bin|$(kubectl -n longhorn-system exec btp -- sh -c 'ls /lh/engine-binaries/*/longhorn 2>&1 | head -1')"
-          echo "LH:list|$(kubectl -n longhorn-system exec btp -- sh -c '/lh/engine-binaries/docker.io-longhornio-longhorn-engine-v1.13.0/longhorn system-backup list s3://talos-lh-mig-20261206-4f7a@cn-north-9/ 2>&1; echo RC=$?' 2>&1 | tr '\n' ';' | cut -c1-1500)"
+          echo "LH:list|$(kubectl -n longhorn-system exec btp -- sh -c '/lh/engine-binaries/docker.io-longhornio-longhorn-engine-v1.13.0/longhorn system-backup list s3://talos-lh-mig-20261206-4f7a@cn-north-9/ 2>&1; echo RC=$?' 2>&1 | tr '\n' ';' | cut -c1-1400)"
           kubectl -n longhorn-system delete pod btp --grace-period=0 --force >/dev/null 2>&1 || true
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
