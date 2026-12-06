@@ -74,20 +74,21 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'aliudprobe') }}
+        if: ${{ contains(inputs.stage, 'mcprobe') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
-          set -euo pipefail
+          set +e
           CP=100.127.163.22
-          echo "LH:members|$(talosctl -n $CP get members -o yaml 2>/dev/null | grep -iE 'hostname:|machinetype:|addresses:|- [0-9]' | head -40 | tr '\n' ';' | cut -c1-900)"
-          echo "=== try talosctl read config from workers (byte counts only) ==="
-          for NODE in talos-dxp-hrb talos-edk-lpt talos-nh6-3nd; do
-            C=$(talosctl -n $NODE read /system/state/config.yaml 2>/dev/null | wc -c || echo 0)
-            echo "LH:read:$NODE|bytes=$C"
+          echo "=== get machineconfig ==="; talosctl -n $CP get machineconfig 2>&1 | head -3
+          echo "=== get mc -o yaml (bytes) ==="; talosctl -n $CP get mc -o yaml 2>&1 | wc -c
+          echo "=== get MachineConfig resource list ==="; talosctl -n $CP get machineconfigs 2>&1 | head -3
+          echo "=== read alt paths (bytes) ==="
+          for p in /system/state/config.yaml /system/state/config.pb /system/state/machine-config.yaml /etc/machine-config.yaml; do
+            echo -n "$p -> "; talosctl -n $CP read $p 2>&1 | wc -c
           done
-          echo "LH:cpcfg|bytes=$(talosctl -n $CP read /system/state/config.yaml 2>/dev/null | wc -c || echo 0)"
+          echo "=== talosctl version server ==="; talosctl -n $CP version 2>&1 | grep -iE 'server|tag' | head -3
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
