@@ -21,7 +21,6 @@ spec:
       storage: 8Gi
   storageClassName: longhorn
   volumeMode: Filesystem
-  volumeName: pvc-987ce402-5fc4-4f52-9b7e-10835c8b6c0d
 ---
 apiVersion: v1
 kind: ServiceAccount
