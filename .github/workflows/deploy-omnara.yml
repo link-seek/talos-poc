@@ -74,32 +74,32 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'vdbdiag2b') }}
+        if: ${{ contains(inputs.stage, 'hostprobe') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          kubectl -n longhorn-system delete pod vdb-diag2 --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
+          kubectl -n longhorn-system delete pod hostprobe --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
           cat <<'YAML' | kubectl apply -f -
           apiVersion: v1
           kind: Pod
-          metadata: {name: vdb-diag2, namespace: longhorn-system}
+          metadata: {name: hostprobe, namespace: longhorn-system}
           spec:
             restartPolicy: Never
             nodeName: host-192-168-1-76
             hostPID: true
             containers:
-            - name: d
+            - name: p
               image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","set +e; echo =PROC=; cat /proc/partitions | grep -E 'vd|sd'; echo =MODEL=; cat /sys/block/vdb/device/model 2>&1; echo =BLKID=; blkid /dev/vdb /dev/vdb1 2>&1; echo =SGDISK=; (sgdisk -p /dev/vdb 2>&1 || echo no-sgdisk); echo =SBMAGIC=; dd if=/dev/vdb1 bs=1 count=4 2>/dev/null | od -An -c; echo =XFSDB=; (command -v xfs_db >/dev/null && xfs_db -r -c 'sb 0' -c 'p magicnum blocksize dblocks agblocks' /dev/vdb1 2>&1 | head -20 || echo no-xfsdb); echo =DMESG=; dmesg 2>/dev/null | grep -iE 'vdb|virtio|I/O error|blk_update|Medium Error|Unrecovered|reset|sd[a-g]' | tail -40; echo =IOERRCNT=; dmesg 2>/dev/null | grep -icE 'I/O error|Medium Error|Unrecovered read'; sleep 5"]
+              command: ["sh","-c","set +e; echo HOSTMOUNTS:; grep -E 'seaweed|vdb' /host/proc/mounts; echo MKFS:; ls -la /host/sbin/mkfs.xfs /host/usr/sbin/mkfs.xfs /host/bin/mkfs.xfs 2>&1; echo REPAIR:; ls -la /host/sbin/xfs_repair /host/usr/sbin/xfs_repair 2>&1; echo NSENTER_HOST:; ls /host/usr/bin/nsenter /host/bin/nsenter 2>&1; echo NSENTER_MINE:; command -v nsenter; echo BUSYBOX:; ls /host/bin/busybox 2>&1; sleep 3"]
               securityContext: {privileged: true, runAsUser: 0, runAsGroup: 0}
-              volumeMounts: [{name: dev, mountPath: /dev}]
-            volumes: [{name: dev, hostPath: {path: /dev}}]
+              volumeMounts: [{name: host, mountPath: /host}]
+            volumes: [{name: host, hostPath: {path: /}}]
           YAML
-          for i in $(seq 1 30); do ph=$(kubectl -n longhorn-system get pod vdb-diag2 -o jsonpath='{.status.phase}' 2>/dev/null || true); case "$ph" in Succeeded|Failed) break;; esac; sleep 4; done
-          echo "LH:diag|$(kubectl -n longhorn-system logs vdb-diag2 2>&1 | tr '\n' ';' | cut -c1-1800)"
-          kubectl -n longhorn-system delete pod vdb-diag2 --grace-period=0 --force >/dev/null 2>&1 || true
+          for i in $(seq 1 30); do ph=$(kubectl -n longhorn-system get pod hostprobe -o jsonpath='{.status.phase}' 2>/dev/null || true); case "$ph" in Succeeded|Failed) break;; esac; sleep 4; done
+          echo "LH:probe|$(kubectl -n longhorn-system logs hostprobe 2>&1 | tr '\n' ';' | cut -c1-1500)"
+          kubectl -n longhorn-system delete pod hostprobe --grace-period=0 --force >/dev/null 2>&1 || true
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
