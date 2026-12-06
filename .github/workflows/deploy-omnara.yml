@@ -74,33 +74,67 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'vdbfix2') }}
+        if: ${{ contains(inputs.stage, 'lhmigrate2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          kubectl -n longhorn-system delete pod vdb-fix2 --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
+          echo "=== 0) precheck vdb fs ==="
+          echo "LH:pre|$(talosctl -e 100.127.163.22 -n 100.127.163.22 get volumestatus u-seaweedfs -o jsonpath='{.spec.phase}' 2>&1);$(talosctl -e 100.127.163.22 -n 100.127.163.22 get mounts 2>&1 | grep seaweed | tr '\n' ' ')"
+          echo "=== 1) scale down longhorn consumers ==="
+          kubectl -n cognee-trial scale deploy/cognee --replicas=0 2>&1 | tail -1
+          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=0 2>&1 | tail -1; done
+          for ns in cognee-trial opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns wait --for=delete pod --all --timeout=150s 2>&1 | tail -1 || true; done
+          echo "=== 2) wait detached ==="
+          for i in $(seq 1 40); do
+            ATT=$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.status.state}{"\n"}{end}' 2>/dev/null | grep -vc detached || true)
+            echo "attached=$ATT"; [ "$ATT" = "0" ] && break; sleep 6
+          done
+          echo "=== 3) copy data (abort on fail) ==="
+          kubectl -n longhorn-system delete pod lh-copy --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
           cat <<'YAML' | kubectl apply -f -
           apiVersion: v1
           kind: Pod
-          metadata: {name: vdb-fix2, namespace: longhorn-system}
+          metadata: {name: lh-copy, namespace: longhorn-system}
           spec:
             restartPolicy: Never
             nodeName: host-192-168-1-76
-            hostPID: true
             containers:
-            - name: f
+            - name: c
               image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              env:
-              - {name: SB, value: "aW1wb3J0IGN0eXBlcywgb3MsIHN5cywgc3VicHJvY2VzcywgaGFzaGxpYgpDTE9ORV9ORVdOUz0weDAwMDIwMDAwCk1OVF9ERVRBQ0g9MgpsaWJjPWN0eXBlcy5DRExMKCdsaWJjLnNvLjYnLCB1c2VfZXJybm89VHJ1ZSkKZGVmIGUoKTogcmV0dXJuIGN0eXBlcy5nZXRfZXJybm8oKQpkZWYgbW50cygpOgogICAgdHJ5OiByZXR1cm4gW2wuc3RyaXAoKSBmb3IgbCBpbiBvcGVuKCcvcHJvYy9tb3VudHMnKSBpZiAoJ3NlYXdlZWQnIGluIGwgb3IgJ3ZkYicgaW4gbCldCiAgICBleGNlcHQgRXhjZXB0aW9uIGFzIGV4OiByZXR1cm4gWydFUlIgJytzdHIoZXgpXQpwcmludCgnUFJFJywgbW50cygpKQp0cnk6CiAgICBmZD1vcy5vcGVuKCcvcHJvYy8xL25zL21udCcsIG9zLk9fUkRPTkxZKQogICAgaWYgbGliYy5zZXRucyhmZCwgQ0xPTkVfTkVXTlMpIT0wOgogICAgICAgIHByaW50KCdTRVROU19GQUlMJywgZSgpKTsgc3lzLmV4aXQoMikKZXhjZXB0IEV4Y2VwdGlvbiBhcyBleDoKICAgIHByaW50KCdTRVROU19FWEMnLCByZXByKGV4KSk7IHN5cy5leGl0KDIpCnRyeToKICAgIG9zLmNocm9vdCgnL3Byb2MvMS9yb290Jyk7IG9zLmNoZGlyKCcvJykKZXhjZXB0IEV4Y2VwdGlvbiBhcyBleDoKICAgIHByaW50KCdDSFJPT1RfRVhDJywgcmVwcihleCkpCnByaW50KCdQT1NUX05TJywgbW50cygpKQpwcmludCgnVU1PVU5UJywgbGliYy51bW91bnQyKGInL3Zhci9tbnQvc2Vhd2VlZGZzJywgTU5UX0RFVEFDSCksIGUoKSkKcHJpbnQoJ1BPU1RfVU1PVU5UJywgbW50cygpKQpwPXN1YnByb2Nlc3MucnVuKFsnL3NiaW4vbWtmcy54ZnMnLCctZicsJy9kZXYvdmRiMSddLGNhcHR1cmVfb3V0cHV0PVRydWUsdGV4dD1UcnVlKQpwcmludCgnTUtGU19SQycsIHAucmV0dXJuY29kZSkKcHJpbnQoJ01LRlNfT1VUJywgKHAuc3Rkb3V0KycgJysocC5zdGRlcnIgb3IgJycpKVstNzAwOl0ucmVwbGFjZSgnXG4nLCcgJykpCnRyeTogb3MubWFrZWRpcnMoJy92YXIvbW50L3NlYXdlZWRmcycsIGV4aXN0X29rPVRydWUpCmV4Y2VwdCBFeGNlcHRpb24gYXMgZXg6IHByaW50KCdNS0RJUicsIHJlcHIoZXgpKQpwcmludCgnTU9VTlQnLCBsaWJjLm1vdW50KGInL2Rldi92ZGIxJywgYicvdmFyL21udC9zZWF3ZWVkZnMnLCBiJ3hmcycsIDAsIE5vbmUpLCBlKCkpCnByaW50KCdQT1NUX01PVU5UJywgbW50cygpKQp0cnk6CiAgICBkYXRhPW9zLnVyYW5kb20oMTw8MjApKjIwMAogICAgd2l0aCBvcGVuKCcvdmFyL21udC9zZWF3ZWVkZnMvdCcsJ3diJykgYXMgZjoKICAgICAgICBmLndyaXRlKGRhdGEpOyBmLmZsdXNoKCk7IG9zLmZzeW5jKGYuZmlsZW5vKCkpCiAgICBhPWhhc2hsaWIuc2hhMjU2KGRhdGEpLmhleGRpZ2VzdCgpCiAgICBsaWJjLnVtb3VudDIoYicvdmFyL21udC9zZWF3ZWVkZnMnLCBNTlRfREVUQUNIKTsgbGliYy5tb3VudChiJy9kZXYvdmRiMScsYicvdmFyL21udC9zZWF3ZWVkZnMnLGIneGZzJywwLE5vbmUpCiAgICB3aXRoIG9wZW4oJy92YXIvbW50L3NlYXdlZWRmcy90JywncmInKSBhcyBmOgogICAgICAgIGI9aGFzaGxpYi5zaGEyNTYoZi5yZWFkKCkpLmhleGRpZ2VzdCgpCiAgICBwcmludCgnU0hBX0EnLCBhWzoxNl0pOyBwcmludCgnU0hBX0InLCBiWzoxNl0pCiAgICBwcmludCgnUkVBREJBQ0tfT0snIGlmIGE9PWIgZWxzZSAnUkVBREJBQ0tfRkFJTCcpCiAgICBvcy5yZW1vdmUoJy92YXIvbW50L3NlYXdlZWRmcy90JykKZXhjZXB0IEV4Y2VwdGlvbiBhcyBleDoKICAgIHByaW50KCdXUklURVRFU1RfRVJSJywgcmVwcihleCkpCnByaW50KCdMUycsIChvcy5saXN0ZGlyKCcvdmFyL21udC9zZWF3ZWVkZnMnKSBpZiBvcy5wYXRoLmlzZGlyKCcvdmFyL21udC9zZWF3ZWVkZnMnKSBlbHNlICdOQScpKQo="}
-              command: ["sh","-c","echo $SB | base64 -d > /tmp/f.py; python3 /tmp/f.py 2>&1; sleep 3"]
-              securityContext: {privileged: true, runAsUser: 0, runAsGroup: 0}
-            volumes: []
+              command: ["sh","-c","set -e; echo SRC:; du -sh /src; cp -a /src/. /dst/; sync; echo DST:; du -sh /dst; echo TOP:; ls -A /dst; echo CFG:; cat /dst/longhorn-disk.cfg 2>/dev/null; echo COPIED"]
+              securityContext: {runAsUser: 0, runAsGroup: 0}
+              volumeMounts: [{name: src, mountPath: /src}, {name: dst, mountPath: /dst}]
+            volumes:
+            - {name: src, hostPath: {path: /var/lib/longhorn}}
+            - {name: dst, hostPath: {path: /var/mnt/seaweedfs}}
           YAML
-          for i in $(seq 1 70); do ph=$(kubectl -n longhorn-system get pod vdb-fix2 -o jsonpath='{.status.phase}' 2>/dev/null || true); echo "phase=$ph"; case "$ph" in Succeeded|Failed) break;; esac; sleep 5; done
-          echo "LH:fix2|$(kubectl -n longhorn-system logs vdb-fix2 2>&1 | tr '\n' ';' | cut -c1-2200)"
-          kubectl -n longhorn-system delete pod vdb-fix2 --grace-period=0 --force >/dev/null 2>&1 || true
+          CPH=""
+          for i in $(seq 1 80); do CPH=$(kubectl -n longhorn-system get pod lh-copy -o jsonpath='{.status.phase}' 2>/dev/null||true); echo "copy=$CPH"; case "$CPH" in Succeeded|Failed) break;; esac; sleep 6; done
+          echo "LH:copy|$(kubectl -n longhorn-system logs lh-copy 2>&1 | tr '\n' ';' | cut -c1-800)"
+          if [ "$CPH" != "Succeeded" ]; then
+            echo "COPY_FAILED -> rollback (scale up, keep old path)"
+            kubectl -n longhorn-system delete pod lh-copy --grace-period=0 --force >/dev/null 2>&1 || true
+            kubectl -n cognee-trial scale deploy/cognee --replicas=1 >/dev/null 2>&1
+            for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=1 >/dev/null 2>&1; done
+            echo "LH:aborted|copy-failed"
+            exit 0
+          fi
+          kubectl -n longhorn-system delete pod lh-copy --grace-period=0 --force >/dev/null 2>&1 || true
+          echo "=== 4) repoint longhorn to vdb ==="
+          kubectl -n longhorn-system patch nodes.longhorn.io host-192-168-1-76 --type=merge -p '{"spec":{"disks":{"default-disk-fb0600000000":{"path":"/var/mnt/seaweedfs/"}}}}' 2>&1 | tail -1
+          kubectl -n longhorn-system patch settings.longhorn.io default-data-path --type=merge -p '{"value":"/var/mnt/seaweedfs/"}' 2>&1 | tail -1
+          echo "LH:path|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks.default-disk-fb0600000000.path}' 2>&1)"
+          echo "=== 5) scale up ==="
+          kubectl -n cognee-trial scale deploy/cognee --replicas=1 2>&1 | tail -1
+          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=1 2>&1 | tail -1; done
+          kubectl -n cognee-trial rollout status deploy/cognee --timeout=300s 2>&1 | tail -1 || true
+          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns rollout status deploy/opencode --timeout=300s 2>&1 | tail -1 || true; done
+          echo "LH:pods|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)|cognee-' | grep -v browserless | awk '{print $1"/"$2"="$3}'|tr '\n' ' ')"
+          echo "LH:states|$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.state}/{.status.robustness} {end}' 2>&1 | tr '\n' ' ')"
+          echo "LH:cogdu|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage; ls /cognee-storage/system/databases|wc -l' 2>&1 | tr '\n' ';')"
+          echo "LH:coghealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=12); c.request('GET','/health'); r=c.getresponse(); print(r.status,r.read()[:50])" 2>&1 | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
