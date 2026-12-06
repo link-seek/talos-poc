@@ -74,25 +74,18 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'btfix4') }}
+        if: ${{ contains(inputs.stage, 'bkdisc') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          AK=$(kubectl -n opencode-team get secret opencode-team-env -o jsonpath='{.data.OBS_AK}' | base64 -d)
-          SK=$(kubectl -n opencode-team get secret opencode-team-env -o jsonpath='{.data.OBS_SK}' | base64 -d)
-          kubectl -n longhorn-system create secret generic longhorn-obs-backup \
-            --from-literal=AWS_ACCESS_KEY_ID="$AK" \
-            --from-literal=AWS_SECRET_ACCESS_KEY="$SK" \
-            --from-literal=AWS_ENDPOINTS="https://obs.cn-north-9.myhuaweicloud.com" \
-            --from-literal=VIRTUAL_HOSTED_STYLE="true" \
-            --dry-run=client -o yaml | kubectl apply -f -
-          NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          kubectl -n longhorn-system patch backuptargets.longhorn.io default --type=merge -p "{\"spec\":{\"syncRequestedAt\":\"$NOW\"}}" >/dev/null 2>&1
-          for i in $(seq 1 15); do AV=$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.available}' 2>/dev/null||true); echo "try$i avail=$AV"; [ "$AV" = "true" ] && break; sleep 10; done
-          echo "LH:avail|$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.available}' 2>&1)"
-          echo "LH:msg|$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.conditions[0].message}' 2>&1 | tail -c 260)"
+          echo "LH:svc|$(kubectl -n longhorn-system get svc --no-headers 2>&1 | grep -iE 'backend|frontend' | awk '{print $1":"$5}' | tr '\n' ' ')"
+          echo "LH:crd|$(kubectl get crd snapshots.longhorn.io backups.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}={.spec.versions[*].name};{end}' 2>&1)"
+          echo "LH:vols|$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name},{.status.state},{.spec.size};{end}' 2>&1 | cut -c1-500)"
+          echo "LH:nsnap|$(kubectl -n longhorn-system get snapshots.longhorn.io --no-headers 2>&1 | wc -l)"
+          echo "LH:nbak|$(kubectl -n longhorn-system get backups.longhorn.io --no-headers 2>&1 | wc -l)"
+          echo "LH:backendtest|$(kubectl -n longhorn-system exec deploy/longhorn-manager -c longhorn-manager -- sh -c 'wget -qO- http://longhorn-backend:9500/v1/volumes 2>/dev/null | head -c 200 || echo no-wget' 2>&1 | tr '\n' ' ' | cut -c1-300)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
