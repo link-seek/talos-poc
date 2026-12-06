@@ -74,17 +74,20 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'ck') }}
+        if: ${{ contains(inputs.stage, 'diag3') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set -uo pipefail
+          sleep 100
           echo "LH:nodes|$(kubectl get nodes -o wide --no-headers 2>&1 | awk '{print $1"="$2}' | tr '\n' ' ')"
-          echo "LH:ali_ready|$(kubectl get nodes --no-headers 2>&1 | grep 'talos-ali-sz' | awk '{print $2}')"
-          echo "LH:members|$(talosctl -n 100.127.163.22 get members 2>/dev/null | awk 'NR>1{print $1}' | sort -u | tr '\n' ' ')"
-          echo "LH:ali_svc|$(talosctl -n 120.77.76.20 service kubelet 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ')"
+          echo "LH:cond|$(kubectl get node talos-ali-sz -o jsonpath='{range .status.conditions[*]}{.type}={.status},{.reason} {end}' 2>&1)"
+          echo "LH:flannel|$(kubectl -n kube-system get ds 2>/dev/null | grep -iE 'flannel|kube-proxy' | tr '\n' '|')"
+          echo "LH:pods_ali|$(kubectl -n kube-system get pods -o wide --no-headers 2>/dev/null | grep 'talos-ali-sz' | awk '{print $1"="$2"@"$3}' | tr '\n' ' ')"
+          echo "LH:pod_events|$(kubectl -n kube-system get events --sort-by=.lastTimestamp 2>/dev/null | grep -i 'talos-ali-sz' | tail -6 | tr '\n' '|')"
+          echo "LH:ali_talos_svc|$(talosctl -n 120.77.76.20 service kubelet 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
