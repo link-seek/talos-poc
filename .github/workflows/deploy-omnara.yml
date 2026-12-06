@@ -75,15 +75,18 @@ jobs:
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
         if: ${{ contains(inputs.stage, 'tokyotest') }}
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
           set -euo pipefail
-          kubectl -n gateway delete pod tokyo-net --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
-          kubectl apply -f apps/storage/tokyo-net.yaml 2>&1 | tail -4
-          kubectl -n gateway wait --for=condition=Ready pod/tokyo-net --timeout=180s 2>&1 || true
-          sleep 20
-          echo "LH:net|$(kubectl -n gateway logs tokyo-net 2>&1 | tr '\n' ';')"
-          echo "LH:netpod|$(kubectl -n gateway get pod tokyo-net -o wide --no-headers 2>&1)"
-          kubectl -n gateway delete pod tokyo-net --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
+          kubectl -n gateway apply -f apps/storage/tokyo-gp.yaml 2>&1 | tail -5
+          kubectl -n gateway rollout status deploy/go-policy-tokyo --timeout=200s 2>&1 || true
+          echo "LH:pod|$(kubectl -n gateway get pod -l app=go-policy-tokyo -o wide --no-headers 2>&1)"
+          m1=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import os,urllib.request; k=os.environ.get('OPENCODE_API_KEY',''); print('GPM', urllib.request.urlopen(urllib.request.Request('http://go-policy-tokyo:14002/v1/models', headers={'Authorization':'Bearer '+k}), timeout=30).status)" 2>&1 || true)
+          echo "LH:models|$(echo "$m1" | tr '\n' ';' | tail -c 200)"
+          m2=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import os,json,urllib.request; k=os.environ.get('OPENCODE_API_KEY',''); b=json.dumps({'model':'muse-spark-1.3-contributor','messages':[{'role':'user','content':'ok'}],'max_tokens':5}).encode(); print('GPCm', urllib.request.urlopen(urllib.request.Request('http://go-policy-tokyo:14002/v1/chat/completions', data=b, headers={'Authorization':'Bearer '+k,'Content-Type':'application/json'}), timeout=45).status)" 2>&1 || true)
+          echo "LH:muse|$(echo "$m2" | tr '\n' ';' | tail -c 260)"
+          echo "LH:gpudlog|$(kubectl -n gateway logs deploy/go-policy-tokyo --tail=10 2>&1 | tr '\n' ';' | tail -c 300)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
