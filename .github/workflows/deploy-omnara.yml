@@ -74,28 +74,15 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'lhobs') }}
+        if: ${{ contains(inputs.stage, 'lhsettings') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          AK=$(kubectl -n opencode-team get secret opencode-team-env -o jsonpath='{.data.OBS_AK}' | base64 -d)
-          SK=$(kubectl -n opencode-team get secret opencode-team-env -o jsonpath='{.data.OBS_SK}' | base64 -d)
-          [ -n "$AK" ] && [ -n "$SK" ] && echo "creds_len ak=${#AK} sk=${#SK}"
-          kubectl -n longhorn-system create secret generic longhorn-obs-backup \
-            --from-literal=AWS_ACCESS_KEY_ID="$AK" \
-            --from-literal=AWS_SECRET_ACCESS_KEY="$SK" \
-            --from-literal=AWS_ENDPOINT="https://obs.cn-north-9.myhuaweicloud.com" \
-            --from-literal=AWS_REGION="cn-north-9" \
-            --from-literal=VIRTUAL_HOSTED_STYLE="false" \
-            --dry-run=client -o yaml | kubectl apply -f -
-          kubectl -n longhorn-system patch settings.longhorn.io backup-target-credential-secret --type=merge -p '{"value":"longhorn-obs-backup"}' 2>&1 | tail -1
-          kubectl -n longhorn-system patch settings.longhorn.io backup-target --type=merge -p '{"value":"s3://talos-lh-mig-20261206-4f7a@cn-north-9/"}' 2>&1 | tail -1
-          sleep 25
-          echo "LH:target|$(kubectl -n longhorn-system get settings.longhorn.io backup-target -o jsonpath='{.value}' 2>&1)"
-          echo "LH:secret|$(kubectl -n longhorn-system get settings.longhorn.io backup-target-credential-secret -o jsonpath='{.value}' 2>&1)"
-          echo "LH:logs|$(kubectl -n longhorn-system logs -l app=longhorn-manager --tail=300 2>&1 | grep -iE 'backup ?target|backuptarget|s3|endpoint|credential|access denied|error' | tail -12 | tr '\n' ';' | cut -c1-1200)"
+          echo "LH:version|$(kubectl -n longhorn-system get deploy longhorn-manager -o jsonpath='{.spec.template.spec.containers[0].image}' 2>&1)"
+          echo "LH:settings|$(kubectl -n longhorn-system get settings.longhorn.io --no-headers 2>&1 | awk '{print $1}' | grep -iE 'backup|replica|default-data' | tr '\n' ' ')"
+          echo "LH:allcount|$(kubectl -n longhorn-system get settings.longhorn.io --no-headers 2>&1 | wc -l)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
