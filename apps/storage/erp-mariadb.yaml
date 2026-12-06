@@ -1,0 +1,138 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext
+    app.kubernetes.io/version: v15.94.1
+  name: erpnext-mariadb-sts
+  namespace: erpnext
+spec:
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  podManagementPolicy: OrderedReady
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: erpnext
+      app.kubernetes.io/name: erpnext-mariadb-sts
+  serviceName: erpnext-mariadb-sts
+  template:
+    metadata:
+      labels:
+        app: erpnext
+        app.kubernetes.io/instance: erpnext
+        app.kubernetes.io/name: erpnext-mariadb-sts
+        erpnext.io/revision: r2
+    spec:
+      containers:
+      - env:
+        - name: MARIADB_ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: mariadb-root-password
+              name: erpnext
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/erpnext-mariadb@sha256:b820ae982bd8a8d9b79c565e033049a93f06733e3e10d04d9e7404702df9f39d
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 3306
+          timeoutSeconds: 1
+        name: mariadb
+        ports:
+        - containerPort: 3306
+          name: mysql
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 3306
+          timeoutSeconds: 1
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        securityContext:
+          capabilities:
+            add:
+            - CAP_CHOWN
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /var/lib/mysql
+          name: data
+        - mountPath: /etc/mysql/conf.d/my.cnf
+          name: config
+          subPath: my.cnf
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      restartPolicy: Always
+      securityContext:
+        supplementalGroups:
+        - 1000
+      serviceAccount: erpnext
+      serviceAccountName: erpnext
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - configMap:
+          defaultMode: 420
+          name: erpnext-mariadb-sts
+        name: config
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 1
+      partition: 0
+    type: RollingUpdate
+  volumeClaimTemplates:
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 8Gi
+      storageClassName: longhorn
+      volumeMode: Filesystem
+    status:
+      phase: Pending
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext
+    app.kubernetes.io/version: v15.94.1
+  name: erpnext-mariadb-sts
+  namespace: erpnext
+spec:
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+  - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+  - name: mysql
+    port: 3306
+    protocol: TCP
+    targetPort: mysql
+  selector:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext-mariadb-sts
+  sessionAffinity: None
+  type: ClusterIP
+  clusterIP: None
