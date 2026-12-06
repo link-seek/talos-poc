@@ -74,36 +74,15 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'vdbFINAL') }}
+        if: ${{ contains(inputs.stage, 'usage') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          cat > /tmp/vd.py <<'PY'
-          import os,json,urllib.request
-          B="http://cognee-token-broker.cognee-trial.svc.cluster.local:8787";C="http://cognee.cognee-trial.svc.cluster.local:8001"
-          t=json.loads(os.environ["BROKER_TOKENS"])
-          for i in ["team","xieyucheng","yingxin"]:
-              r=urllib.request.Request(B+"/token",data=json.dumps({"identity":i}).encode(),method="POST",headers={"Authorization":"Bearer "+t[i],"content-type":"application/json"})
-              j=json.loads(urllib.request.urlopen(r,timeout=20).read())["token"]
-              rq=urllib.request.Request(C+"/api/v1/datasets/",headers={"Authorization":"Bearer "+j})
-              arr=json.loads(urllib.request.urlopen(rq,timeout=30).read().decode())
-              print("V|%s|%s"%(i,[d.get("name") for d in arr]))
-          PY
-          B64=$(base64 -w0 /tmp/vd.py)
-          echo "LH:pods|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)|cognee-|browserless|go-policy|cloudflared' | grep -v 'browserless.*jl' | awk '{print $1"/"$2"="$3}' | tr '\n' ' ' | cut -c1-600)"
-          echo "LH:disks|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks}' 2>&1 | cut -c1-300)"
-          echo "LH:datapath|$(kubectl -n longhorn-system get settings.longhorn.io default-data-path -o jsonpath='{.value}' 2>&1)"
-          echo "LH:vols|$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.state}/{.status.robustness} {end}' 2>&1 | cut -c1-700)"
-          echo "LH:alldisk|$(kubectl -n longhorn-system get replicas.longhorn.io -o json 2>&1 | python3 -c "import sys,json;d=json.load(sys.stdin);ids=set(r['spec'].get('diskID') for r in d['items']);print('distinct_diskIDs=',ids,'replicas=',len(d['items']))" 2>&1)"
-          echo "LH:cogdu|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage;ls /cognee-storage/system/databases|wc -l' 2>&1|tr '\n' ';')"
-          echo "LH:coghealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H;c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=10);c.request('GET','/health');r=c.getresponse();print(r.status)" 2>&1|tr '\n' ' ')"
-          BT="$(kubectl -n cognee-trial get secret cognee-broker-env -o jsonpath='{.data.BROKER_TOKENS}'|base64 -d)"; echo "::add-mask::$BT"
-          kubectl -n gateway exec deploy/litellm-prod -- env BROKER_TOKENS="$BT" PY="$B64" sh -c 'echo "$PY"|base64 -d|python3 -' 2>&1 | grep -E '^V\||Error' || true
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do echo "LH:$ns|$(kubectl -n $ns exec deploy/opencode -c opencode -- sh -c 'du -sh /workspace /root/.local/share/opencode 2>/dev/null' 2>&1|tr '\n' ';')"; done
-          echo "LH:domains|$(for d in team-agent.xieyucheng.top opencode.xieyucheng.top opencode.yingxin.net.cn; do printf '%s=' $d; curl -s -o /dev/null -w '%{http_code} ' -m 20 https://$d/ 2>/dev/null; done)"
-          echo "LH:vdbdf|$(talosctl -e 100.127.163.22 -n 100.127.163.22 get volumestatus u-seaweedfs -o jsonpath='{.spec.phase} {.spec.size}' 2>&1)"
+          echo "LH:top|$(kubectl top nodes 2>&1 | tr '\n' ';')"
+          echo "LH:pods|$(kubectl top pods -A --sort-by=cpu --no-headers 2>&1 | head -12 | tr '\n' ';')"
+          echo "LH:alloc|$(kubectl describe node host-192-168-1-76 2>&1 | grep -A6 'Allocated resources' | tr -s ' ' | tr '\n' ';' | tail -c 320)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
