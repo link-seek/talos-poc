@@ -74,21 +74,18 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'talosinfo2') }}
+        if: ${{ contains(inputs.stage, 'talosinfo3') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
           N=100.127.163.22
-          echo "===DISKS==="; talosctl -e $N -n $N get disks 2>&1
-          echo "===BLOCKDEVICES==="; talosctl -e $N -n $N get blockdevices 2>&1
-          echo "===MOUNTS==="; talosctl -e $N -n $N get mounts 2>&1
-          echo "===VOLUMECONFIG==="; talosctl -e $N -n $N get volumeconfig 2>&1
-          echo "===VOLUMESTATUS==="; talosctl -e $N -n $N get volumestatus 2>&1
-          echo "===LH-NODE-DISKS==="; kubectl -n longhorn-system get nodes.longhorn.io -o json 2>&1 | python3 -c "import sys,json;d=json.load(sys.stdin);[print(n['metadata']['name'],k,v.get('path'),'allow',v.get('allowScheduling'),'max',v.get('storageMaximum'),'cur',v.get('storageAvailable')) for n in d['items'] for k,v in n.get('spec',{}).get('disks',{}).items()]"
-          echo "===LH-DATAPATH==="; kubectl -n longhorn-system get settings.longhorn.io default-data-path -o jsonpath='{.value}' 2>&1; echo
-          echo "===PV==="; kubectl get pv --no-headers 2>&1 | awk '{print $1,$2,$5,$6}'
+          echo "===UV-spec==="; talosctl -e $N -n $N get volumeconfig u-seaweedfs -o yaml 2>&1 | sed -n '1,80p'
+          echo "===UV-status==="; talosctl -e $N -n $N get volumestatus u-seaweedfs -o yaml 2>&1 | sed -n '1,60p'
+          echo "===discoveredvolumes==="; talosctl -e $N -n $N get discoveredvolumes 2>&1 | head -40
+          echo "===vdb-full==="; talosctl -e $N -n $N get disks vdb -o yaml 2>&1 | sed -n '1,60p'
+          echo "===uservolumeconfig-resource?==="; talosctl -e $N -n $N get uservolumeconfigs.block.talos.dev 2>&1 | head; talosctl -e $N -n $N get uv 2>&1 | head
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
