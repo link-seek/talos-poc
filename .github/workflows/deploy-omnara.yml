@@ -74,16 +74,17 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'infisDiag') }}
+        if: ${{ contains(inputs.stage, 'infisDiag2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
           NS=infisical
-          echo "LH:logs|$(kubectl -n $NS logs deploy/infisical --tail=40 2>&1 | tr '\n' ';' | cut -c1-1600)"
-          echo "LH:prev|$(kubectl -n $NS logs deploy/infisical --previous --tail=40 2>&1 | tr '\n' ';' | cut -c1-1600)"
-          echo "LH:ev|$(kubectl -n $NS describe pod -l app=infisical 2>&1 | grep -iE 'Back-off|Error|Warning|failed|CrashLoop|Reason' | tail -8 | tr '\n' ';')"
+          echo "=== error/fatal lines (prev) ==="
+          kubectl -n $NS logs deploy/infisical --previous --tail=300 2>&1 | grep -iE 'error|fatal|exception|refused|ECONN|ENOTFOUND|migrat|listen|ENCRYPTION_KEY|AUTH_SECRET|DB_|redis|postgres|prisma' | tail -25
+          echo "=== last 6 lines prev ==="
+          kubectl -n $NS logs deploy/infisical --previous --tail=6 2>&1 | cut -c1-400
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
