@@ -74,14 +74,15 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'vdbprov') }}
+        if: ${{ contains(inputs.stage, 'vdbprov2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
           N=100.127.163.22
-          echo "=== 1) wipe vdb (privileged helper) ==="
+          echo "=== 1) wipe vdb (poll completion) ==="
+          kubectl -n longhorn-system delete pod vdb-wipe --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
           cat <<'YAML' | kubectl apply -f -
           apiVersion: v1
           kind: Pod
@@ -92,15 +93,20 @@ jobs:
             containers:
             - name: w
               image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","set -x; umount /dev/vdb 2>/dev/null; wipefs -a /dev/vdb 2>&1; dd if=/dev/zero of=/dev/vdb bs=1M count=8 conv=fsync 2>/dev/null; wipefs -a /dev/vdb 2>&1; echo WIPED; (blkid /dev/vdb || echo NOFS)"]
+              command: ["sh","-c","set -x; umount /dev/vdb 2>/dev/null; wipefs -a /dev/vdb 2>&1; dd if=/dev/zero of=/dev/vdb bs=1M count=8 conv=fsync 2>/dev/null; wipefs -a /dev/vdb 2>&1; echo WIPED; (blkid /dev/vdb || echo NOFS); sleep 30"]
               securityContext: {privileged: true, runAsUser: 0, runAsGroup: 0}
               volumeMounts: [{name: dev, mountPath: /dev}]
             volumes: [{name: dev, hostPath: {path: /dev}}]
           YAML
-          kubectl -n longhorn-system wait --for=condition=Ready pod/vdb-wipe --timeout=120s 2>&1 | tail -1
-          sleep 6
+          for i in $(seq 1 40); do
+            ph=$(kubectl -n longhorn-system get pod vdb-wipe -o jsonpath='{.status.phase}' 2>/dev/null || true)
+            echo "wipe-phase=$ph"
+            case "$ph" in Succeeded|Failed) break;; esac
+            sleep 4
+          done
           echo "LH:wipe|$(kubectl -n longhorn-system logs vdb-wipe 2>&1 | tr '\n' ';')"
           kubectl -n longhorn-system delete pod vdb-wipe --grace-period=0 --force >/dev/null 2>&1 || true
+          echo "LH:vdb-after-wipe|$(talosctl -e $N -n $N get discoveredvolumes 2>&1 | grep -E 'vdb' | tr '\n' ';')"
           echo "=== 2) apply UserVolumeConfig longhorn ==="
           cat > /tmp/u-longhorn.yaml <<'EOF'
           apiVersion: v1alpha1
@@ -112,9 +118,10 @@ jobs:
             filesystemSpec:
               type: xfs
           EOF
-          talosctl -e $N -n $N apply-config --config-patch @/tmp/u-longhorn.yaml --mode=no-reboot 2>&1 | tail -10 || true
-          echo "=== 3) wait volume ready (<=4min) ==="
-          for i in $(seq 1 30); do
+          echo "--- apply attempt ---"
+          talosctl -e $N -n $N apply-config --config-patch @/tmp/u-longhorn.yaml --mode=no-reboot 2>&1 | tail -12 || echo "APPLY_RC=$?"
+          echo "=== 3) wait volume ready (<=5min) ==="
+          for i in $(seq 1 38); do
             ST=$(talosctl -e $N -n $N get volumestatus u-longhorn -o jsonpath='{.spec.phase}' 2>/dev/null || true)
             EM=$(talosctl -e $N -n $N get volumestatus u-longhorn -o jsonpath='{.spec.errorMessage}' 2>/dev/null || true)
             echo "try$i phase=$ST err=$EM"
@@ -122,8 +129,7 @@ jobs:
             sleep 8
           done
           echo "LH:uv|$(talosctl -e $N -n $N get volumestatus u-longhorn -o yaml 2>&1 | grep -E 'phase:|errorMessage:|location:|size:|targetPath' | tr '\n' ';')"
-          echo "LH:mounts|$(talosctl -e $N -n $N get mounts 2>&1 | grep -iE 'longhorn|/var/mnt' | tr '\n' ';')"
-          echo "LH:sel|$(talosctl -e $N -n $N get volumeconfig longhorn -o yaml 2>&1 | grep -E 'locator:|partition_label|targetPath|parentId' | tr '\n' ';')"
+          echo "LH:mounts|$(talosctl -e $N -n $N get mounts 2>&1 | grep -iE 'longhorn' | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
