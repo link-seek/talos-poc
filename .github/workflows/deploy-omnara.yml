@@ -74,22 +74,13 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'cogd') }}
-        env:
-          COGSEC: ${{ secrets.COGNEE_SECRETS_B64 }}
+        if: ${{ contains(inputs.stage, 'cdiag') }}
         run: |
           set -euo pipefail
-          echo "::add-mask::$COGSEC"
-          kubectl create ns cognee-trial --dry-run=client -o yaml | kubectl apply -f -
-          kubectl -n gateway get secret swr-pull -o json | python3 -c "import sys,json;d=json.load(sys.stdin);d['metadata']={'name':'swr-pull','namespace':'cognee-trial'};print(json.dumps(d))" | kubectl apply -f -
-          printf '%s' "$COGSEC" | base64 -d | kubectl apply -f -
-          kubectl apply -f apps/storage/cognee-talos.yaml 2>&1 | tail -12
-          kubectl -n cognee-trial rollout status deploy/cognee-token-broker --timeout=180s 2>&1 | tail -1 || true
-          kubectl -n cognee-trial rollout status deploy/cognee --timeout=360s 2>&1 | tail -1 || true
-          echo "LH:pods|$(kubectl -n cognee-trial get pods -o wide --no-headers 2>&1 | tr '\n' ';')"
-          echo "LH:api|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=15); c.request('GET','/health'); r=c.getresponse(); print('API',r.status,r.read()[:80])" 2>&1 | tr '\n' ';')"
-          echo "LH:broker|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee-token-broker.cognee-trial.svc.cluster.local',8787,timeout=15); c.request('GET','/health'); r=c.getresponse(); print('BR',r.status,r.read()[:80])" 2>&1 | tr '\n' ';')"
-          echo "LH:pvc|$(kubectl -n cognee-trial get pvc --no-headers 2>&1)"
+          echo "LH:desc|$(kubectl -n cognee-trial describe pod -l app=cognee 2>&1 | grep -iE 'Message|Reason|Insufficient|taint|FailedScheduling|nodeSelector|Nodes are available' | tail -8 | tr '\n' ';')"
+          echo "LH:desc2|$(kubectl -n cognee-trial describe pod -l app=cognee-token-broker 2>&1 | grep -iE 'Message|Reason|Insufficient|taint|FailedScheduling|Nodes are available' | tail -4 | tr '\n' ';')"
+          echo "LH:req|$(kubectl -n cognee-trial get deploy cognee -o jsonpath='{range .spec.template.spec.containers[*]}{.name}:{.resources.requests}{"\n"}{end}' 2>&1 | tr '\n' ';')"
+          echo "LH:mem|$(kubectl describe node host-192-168-1-76 2>&1 | grep -A6 'Allocated resources' | tr '\n' ';' | tail -c 320)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
