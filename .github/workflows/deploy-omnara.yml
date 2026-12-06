@@ -87,16 +87,37 @@ jobs:
           python3 - "$SID" <<'PY'
           import sys,yaml,base64,gzip
           SID=sys.argv[1]
-          docs=[x for x in yaml.safe_load_all(open('/tmp/mc1.yaml')) if x]
-          mc=None
-          for x in docs:
-              s=x.get('spec')
-              if isinstance(s,str):
-                  try: m=yaml.safe_load(s)
-                  except Exception: continue
-                  if isinstance(m,dict) and 'machine' in m: mc=m; break
+          raw=open('/tmp/mc1.yaml').read()
+          docs=[x for x in yaml.safe_load_all(raw) if x]
+          def find_mc(o,depth=0):
+              if depth>6: return None
+              if isinstance(o,dict):
+                  if 'machine' in o and isinstance(o.get('machine'),dict) and ('cluster' in o or 'version' in o):
+                      return o
+                  for v in o.values():
+                      r=find_mc(v,depth+1)
+                      if r is not None: return r
+              elif isinstance(o,str) and ('machine:' in o or '"machine"' in o):
+                  try:
+                      return find_mc(yaml.safe_load(o),depth+1)
+                  except Exception:
+                      return None
+              elif isinstance(o,list):
+                  for v in o:
+                      r=find_mc(v,depth+1)
+                      if r is not None: return r
+              return None
+          # diagnostics
+          for i,x in enumerate(docs):
+              if isinstance(x,dict):
+                  print('LH:doc%d|topkeys=%s spec_type=%s'%(i,list(x.keys()),type(x.get('spec')).__name__))
+          mc=find_mc(docs)
           if not mc:
-              print('LH:ERR|no machine doc'); sys.exit(1)
+              print('LH:ERR|no machine doc')
+              for i,x in enumerate(docs):
+                  s=x.get('spec') if isinstance(x,dict) else None
+                  print('LH:spec%d_head|%s'%(i,repr(s)[:220] if s is not None else 'None'))
+              sys.exit(1)
           machine=mc['machine']; cluster=mc.get('cluster',{}) or {}
           machine['type']='worker'
           machine.setdefault('network',{})['hostname']='talos-ali-sz'
@@ -114,13 +135,14 @@ jobs:
           print('LH:cp_endpoint|%s'%(cluster.get('controlPlane') or {}).get('endpoint'))
           print('LH:cluster_name|%s'%cluster.get('clusterName'))
           print('LH:has_token|%s'%('yes' if machine.get('token') else 'no'))
-          print('LH:has_ca|%s'%('yes' if (machine.get('ca') or {}).get('crt') else 'no'))
+          print('LH:has_machine_ca|%s'%('yes' if (machine.get('ca') or {}).get('crt') else 'no'))
+          print('LH:has_cluster_ca|%s'%('yes' if (cluster.get('ca') or {}).get('crt') else 'no'))
           enc=base64.b64encode(gzip.compress(b)).decode()
           print('B64MC:'+enc)
           PY
-          echo "=== validate (cloud mode) ==="
-          talosctl validate --mode cloud --config /tmp/worker.yaml 2>&1 | tail -8 || talosctl validate --mode metal --config /tmp/worker.yaml 2>&1 | tail -8 || true
-          echo "LH:validate_done|$?"
+          echo "=== validate ==="
+          talosctl validate --mode cloud --config /tmp/worker.yaml 2>&1 | tail -8 || true
+          echo "LH:validate_done"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
