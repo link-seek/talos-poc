@@ -8,6 +8,10 @@ spec:
   tolerations:
   - {key: dedicated, operator: Equal, value: egress, effect: NoSchedule}
   imagePullSecrets: [{name: swr-pull}]
+  dnsPolicy: None
+  dnsConfig:
+    nameservers: ["1.1.1.1", "8.8.8.8"]
+    options: [{name: ndots, value: "2"}]
   restartPolicy: Never
   containers:
   - name: d
@@ -16,13 +20,13 @@ spec:
     - sh
     - -c
     - |
-      echo "== RESOLV =="; cat /etc/resolv.conf
-      echo "== DNS opencode.ai =="; getent hosts opencode.ai || echo DNS_FAIL
-      echo "== DNS api.cloudflare.com =="; getent hosts api.cloudflare.com || echo DNS_FAIL
-      echo "== WGET opencode =="; wget -T 12 -O /dev/null https://opencode.ai/zen/go/v1/models 2>&1; echo "rc=$?"
-      echo "== WGET cloudflare =="; wget -T 12 -O /dev/null https://www.cloudflare.com 2>&1; echo "rc=$?"
-      echo "== WGET google =="; wget -T 12 -O /dev/null https://www.google.com 2>&1; echo "rc=$?"
-      sleep 240
+      echo "== RESOLV(pod) =="; cat /etc/resolv.conf
+      echo "== getent opencode.ai =="; getent hosts opencode.ai || echo DNS_FAIL
+      echo "== nslookup via 1.1.1.1 =="; nslookup opencode.ai 1.1.1.1 2>&1 | head -8
+      echo "== wget google =="; wget -T 12 -O /dev/null https://www.google.com 2>&1; echo "rc=$?"
+      echo "== wget cloudflare =="; wget -T 12 -O /dev/null https://api.cloudflare.com 2>&1; echo "rc=$?"
+      echo "== wget opencode models =="; wget -T 12 -O /dev/null https://opencode.ai/zen/go/v1/models 2>&1; echo "rc=$?"
+      echo "== DONE =="; sleep 240
     resources:
       requests: {cpu: 50m, memory: 64Mi}
       limits: {memory: 220Mi}
