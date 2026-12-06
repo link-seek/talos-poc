@@ -74,20 +74,21 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'diag3') }}
+        if: ${{ contains(inputs.stage, 'imgdiag') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set -uo pipefail
-          sleep 100
-          echo "LH:nodes|$(kubectl get nodes -o wide --no-headers 2>&1 | awk '{print $1"="$2}' | tr '\n' ' ')"
-          echo "LH:cond|$(kubectl get node talos-ali-sz -o jsonpath='{range .status.conditions[*]}{.type}={.status},{.reason} {end}' 2>&1)"
-          echo "LH:flannel|$(kubectl -n kube-system get ds 2>/dev/null | grep -iE 'flannel|kube-proxy' | tr '\n' '|')"
-          echo "LH:pods_ali|$(kubectl -n kube-system get pods -o wide --no-headers 2>/dev/null | grep 'talos-ali-sz' | awk '{print $1"="$2"@"$3}' | tr '\n' ' ')"
-          echo "LH:pod_events|$(kubectl -n kube-system get events --sort-by=.lastTimestamp 2>/dev/null | grep -i 'talos-ali-sz' | tail -6 | tr '\n' '|')"
-          echo "LH:ali_talos_svc|$(talosctl -n 120.77.76.20 service kubelet 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ')"
+          echo "=== flannel pod images ==="
+          kubectl -n kube-system get pod kube-flannel-6rpkw -o jsonpath='{range .spec.initContainers[*]}init/{.name}={.image}{"\n"}{end}{range .spec.containers[*]}main/{.name}={.image}{"\n"}{end}' 2>&1 | sed 's/^/LH:img|/'
+          echo "=== kube-proxy pod images ==="
+          kubectl -n kube-system get pod kube-proxy-zjwjg -o jsonpath='{range .spec.containers[*]}{.name}={.image}{"\n"}{end}' 2>&1 | sed 's/^/LH:imgp|/'
+          echo "=== flannel pod describe (tail) ==="
+          kubectl -n kube-system describe pod kube-flannel-6rpkw 2>&1 | tail -18 | sed 's/^/LH:fd|/'
+          echo "=== kube-proxy describe (tail) ==="
+          kubectl -n kube-system describe pod kube-proxy-zjwjg 2>&1 | tail -12 | sed 's/^/LH:kpd|/'
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
