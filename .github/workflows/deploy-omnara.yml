@@ -74,21 +74,20 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'vdbverify') }}
+        if: ${{ contains(inputs.stage, 'lhhealth') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          N=100.127.163.22
-          echo "LH:mounts|$(talosctl -e $N -n $N get mounts 2>&1 | grep -iE 'seaweed|vdb' | tr '\n' ';')"
-          echo "LH:blockdevs|$(talosctl -e $N -n $N get blockdevices 2>&1 | grep -iE 'vdb' | tr '\n' ';')"
-          echo "LH:uvsea|$(talosctl -e $N -n $N get volumestatus u-seaweedfs -o yaml 2>&1 | grep -E 'phase:|location:|size:|targetPath' | tr '\n' ';')"
-          echo "LH:sea-consumers|$(kubectl get pods -A 2>&1 | grep -iE 'seaweed|weed' || echo none)"
-          echo "LH:lh-nodedisk|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks}' 2>&1)"
-          echo "LH:lh-setting|$(kubectl -n longhorn-system get settings.longhorn.io default-data-path -o jsonpath='{.value}' 2>&1)"
-          echo "LH:lh-vols|$(kubectl -n longhorn-system get volumes.longhorn.io --no-headers 2>&1 | awk '{print $1"="$4}' | tr '\n' ' ')"
-          echo "LH:workloads|$(kubectl get pods -n cognee-trial -n opencode-team --no-headers 2>&1 | wc -l) cognee+team pods"
+          echo "LH:vols|$(kubectl -n longhorn-system get volumes.longhorn.io -o custom-columns=NAME:.metadata.name,ROBUST:.status.robustness,STATE:.status.state,ACT:.status.actualReplicaCount,DES:.spec.numberOfReplicas --no-headers 2>&1 | tr '\n' ';')"
+          echo "LH:replicas|$(kubectl -n longhorn-system get replicas.longhorn.io --no-headers 2>&1 | awk '{print $1"="$3}' | tr '\n' ' ')"
+          echo "LH:im|$(kubectl -n longhorn-system get pods --no-headers 2>&1 | grep instance-manager | awk '{print $1"="$2"("$3")"}' | tr '\n' ' ')"
+          echo "LH:node|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.status.conditions}' 2>&1 | cut -c1-400)"
+          echo "LH:diskstatus|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o json 2>&1 | python3 -c "import sys,json;d=json.load(sys.stdin);ds=d.get('status',{}).get('diskStatus',{});[print(k,'avail',v.get('storageAvailable'),'max',v.get('storageMaximum'),'sched',v.get('storageScheduled'),'ready',v.get('conditions')) for k,v in ds.items()]" 2>&1 | cut -c1-600)"
+          V=$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
+          echo "LH:vol0cond|$(kubectl -n longhorn-system get volumes.longhorn.io $V -o json 2>&1 | python3 -c "import sys,json;d=json.load(sys.stdin);print(json.dumps(d.get('status',{}).get('conditions',[]))[:400])" 2>&1)"
+          echo "LH:events|$(kubectl -n longhorn-system get events --sort-by=.lastTimestamp 2>&1 | tail -8 | awk '{print $4,$5,$NF}' | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
