@@ -74,18 +74,21 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'vdbS3xyc') }}
+        if: ${{ contains(inputs.stage, 'vdbS3cog') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          NS=opencode-xieyucheng
+          NS=cognee-trial
           geturl(){ kubectl -n longhorn-system get backups.longhorn.io -o json 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);u=[b['status']['url'] for b in d['items'] if '$1' in b.get('status',{}).get('url','') and b['status'].get('state')=='Completed'];print(u[0] if u else '')"; }
-          mkrestore_sc(){ cat <<YAML | kubectl apply -f - >/dev/null
+          VOL=pvc-04127fd4-74a8-48cf-8d5a-89087ba1afb3
+          SC=lh-r-cog-data
+          url=$(geturl "volume=$VOL"); echo "url=$url"; [ -n "$url" ] || { echo NO_URL; exit 1; }
+          cat <<YAML | kubectl apply -f - >/dev/null
           apiVersion: storage.k8s.io/v1
           kind: StorageClass
-          metadata: {name: $1}
+          metadata: {name: $SC}
           provisioner: driver.longhorn.io
           allowVolumeExpansion: true
           reclaimPolicy: Delete
@@ -93,55 +96,27 @@ jobs:
           parameters:
             numberOfReplicas: "1"
             diskSelector: "vdb"
-            fromBackup: "$2"
+            fromBackup: "$url"
           YAML
-          }
-          switch_vol(){ ns=$1; pvc=$2; size=$3; vol=$4; sc=$5
-            url=$(geturl "volume=$vol"); echo "  vol=$vol url=$url"; [ -n "$url" ] || { echo NO_URL_ABORT; return 1; }
-            mkrestore_sc "$sc" "$url"
-            kubectl -n $ns delete pvc $pvc --ignore-not-found --timeout=90s 2>&1 | tail -1 || true
-            kubectl delete pv $vol --ignore-not-found --timeout=90s 2>&1 | tail -1 || true
-            kubectl -n longhorn-system delete volumes.longhorn.io $vol --ignore-not-found 2>&1 | tail -1 || true
-            cat <<YAML | kubectl apply -f -
+          echo "=== scale cognee down ==="; kubectl -n $NS scale deploy/cognee --replicas=0 2>&1|tail -1; kubectl -n $NS wait --for=delete pod -l app=cognee --timeout=150s 2>&1|tail -1||true
+          echo "=== switch cognee-data ==="
+          kubectl -n $NS delete pvc cognee-data --ignore-not-found --timeout=90s 2>&1|tail -1||true
+          kubectl delete pv $VOL --ignore-not-found --timeout=90s 2>&1|tail -1||true
+          kubectl -n longhorn-system delete volumes.longhorn.io $VOL --ignore-not-found 2>&1|tail -1||true
+          cat <<YAML | kubectl apply -f -
           apiVersion: v1
           kind: PersistentVolumeClaim
-          metadata: {name: $pvc, namespace: $ns}
+          metadata: {name: cognee-data, namespace: cognee-trial}
           spec:
             accessModes: [ReadWriteMany]
-            storageClassName: $sc
-            resources: {requests: {storage: $size}}
+            storageClassName: $SC
+            resources: {requests: {storage: 10Gi}}
           YAML
-            for i in $(seq 1 70); do ph=$(kubectl -n $ns get pvc $pvc -o jsonpath='{.status.phase}' 2>/dev/null||true); echo "    $pvc=$ph"; [ "$ph" = "Bound" ] && break; sleep 8; done
-          }
-          echo "=== scale xyc down ==="; kubectl -n $NS scale deploy/opencode --replicas=0 2>&1|tail -1; kubectl -n $NS wait --for=delete pod --all --timeout=150s 2>&1|tail -1||true
-          echo "=== switch xyc work/data ==="
-          switch_vol $NS opencode-work 5Gi pvc-329716be-0db3-442f-af35-f87cbe305e82 lh-r-xyc-work
-          switch_vol $NS opencode-data 10Gi pvc-d7d6e7a9-97ef-43b5-b010-c108d65cee4d lh-r-xyc-data
-          echo "=== verify data ==="
-          kubectl -n $NS delete pod xycchk --ignore-not-found --grace-period=0 --force >/dev/null 2>&1||true
-          cat <<'YAML' | kubectl apply -f -
-          apiVersion: v1
-          kind: Pod
-          metadata: {name: xycchk, namespace: opencode-xieyucheng}
-          spec:
-            restartPolicy: Never
-            containers:
-            - name: c
-              image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","du -sh /work /data; sleep 12"]
-              volumeMounts: [{name: w, mountPath: /work}, {name: d, mountPath: /data}]
-            volumes:
-            - {name: w, persistentVolumeClaim: {claimName: opencode-work}}
-            - {name: d, persistentVolumeClaim: {claimName: opencode-data}}
-          YAML
-          for i in $(seq 1 20); do ph=$(kubectl -n $NS get pod xycchk -o jsonpath='{.status.phase}' 2>/dev/null||true); case "$ph" in Running|Succeeded|Failed) break;; esac; sleep 4; done
-          sleep 8
-          echo "LH:data|$(kubectl -n $NS logs xycchk 2>&1 | tr '\n' ';' | cut -c1-300)"
-          kubectl -n $NS delete pod xycchk --grace-period=0 --force >/dev/null 2>&1||true
-          echo "=== scale up ==="; kubectl -n $NS scale deploy/opencode --replicas=1 2>&1|tail -1; kubectl -n $NS rollout status deploy/opencode --timeout=300s 2>&1|tail -1||true
-          echo "LH:pods|$(kubectl -n $NS get pods --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}')"
-          echo "LH:appdata|$(kubectl -n $NS exec deploy/opencode -c opencode -- sh -c 'du -sh /workspace /root/.local/share/opencode 2>/dev/null' 2>&1 | tr '\n' ';')"
-          echo "LH:http|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H;c=H.HTTPConnection('opencode.opencode-xieyucheng.svc.cluster.local',4097,timeout=12);c.request('GET','/');r=c.getresponse();print(r.status)" 2>&1|tr '\n' ' ')"
+          for i in $(seq 1 70); do ph=$(kubectl -n $NS get pvc cognee-data -o jsonpath='{.status.phase}' 2>/dev/null||true); echo "pvc=$ph"; [ "$ph" = "Bound" ] && break; sleep 8; done
+          echo "=== scale cognee up ==="; kubectl -n $NS scale deploy/cognee --replicas=1 2>&1|tail -1; kubectl -n $NS rollout status deploy/cognee --timeout=360s 2>&1|tail -1||true
+          echo "LH:pods|$(kubectl -n $NS get pods --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}' | tr '\n' ' ')"
+          echo "LH:cogdu|$(kubectl -n $NS exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage; ls /cognee-storage/system/databases|wc -l' 2>&1|tr '\n' ';')"
+          echo "LH:coghealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H;c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=12);c.request('GET','/health');r=c.getresponse();print(r.status,r.read()[:40])" 2>&1|tr '\n' ' ')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
