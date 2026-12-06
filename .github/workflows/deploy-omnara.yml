@@ -74,36 +74,56 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'vdbpeek3') }}
+        if: ${{ contains(inputs.stage, 'vdbprov') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
+          N=100.127.163.22
+          echo "=== 1) wipe vdb (privileged helper) ==="
           cat <<'YAML' | kubectl apply -f -
           apiVersion: v1
           kind: Pod
-          metadata:
-            name: vdb-peek
-            namespace: longhorn-system
+          metadata: {name: vdb-wipe, namespace: longhorn-system}
           spec:
             restartPolicy: Never
             nodeName: host-192-168-1-76
             containers:
-            - name: peek
+            - name: w
               image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","mkdir -p /mnt/v; mount -o ro /dev/vdb /mnt/v 2>&1; echo '=README='; cat /mnt/v/readme.md 2>&1; echo; echo '=DU='; du -sh /mnt/v/* 2>/dev/null; echo '=LS-ALL='; ls -la /mnt/v 2>&1; echo '=SERVICE='; ls -la /mnt/v/service 2>&1 | head -20; echo '=WEB='; ls -la /mnt/v/web 2>&1 | head; echo '=DOCKER='; ls -la /mnt/v/docker 2>&1 | head; echo '=NEWEST='; find /mnt/v -type f -printf '%TY-%Tm-%Td %p\n' 2>/dev/null | sort -r | head -15; umount /mnt/v 2>&1; echo DONE"]
+              command: ["sh","-c","set -x; umount /dev/vdb 2>/dev/null; wipefs -a /dev/vdb 2>&1; dd if=/dev/zero of=/dev/vdb bs=1M count=8 conv=fsync 2>/dev/null; wipefs -a /dev/vdb 2>&1; echo WIPED; (blkid /dev/vdb || echo NOFS)"]
               securityContext: {privileged: true, runAsUser: 0, runAsGroup: 0}
-              volumeMounts:
-              - {name: dev, mountPath: /dev}
-            volumes:
-            - name: dev
-              hostPath: {path: /dev}
+              volumeMounts: [{name: dev, mountPath: /dev}]
+            volumes: [{name: dev, hostPath: {path: /dev}}]
           YAML
-          kubectl -n longhorn-system wait --for=condition=Ready pod/vdb-peek --timeout=120s 2>&1 | tail -1 || true
-          sleep 4
-          echo "LH:peek|$(kubectl -n longhorn-system logs vdb-peek 2>&1 | tr '\n' ';')"
-          kubectl -n longhorn-system delete pod vdb-peek --grace-period=0 --force >/dev/null 2>&1 || true
+          kubectl -n longhorn-system wait --for=condition=Ready pod/vdb-wipe --timeout=120s 2>&1 | tail -1
+          sleep 6
+          echo "LH:wipe|$(kubectl -n longhorn-system logs vdb-wipe 2>&1 | tr '\n' ';')"
+          kubectl -n longhorn-system delete pod vdb-wipe --grace-period=0 --force >/dev/null 2>&1 || true
+          echo "=== 2) apply UserVolumeConfig longhorn ==="
+          cat > /tmp/u-longhorn.yaml <<'EOF'
+          apiVersion: v1alpha1
+          kind: UserVolumeConfig
+          name: longhorn
+          provisioning:
+            diskSelector:
+              match: 'disk.transport == "virtio" && !system_disk'
+            filesystemSpec:
+              type: xfs
+          EOF
+          talosctl -e $N -n $N apply-config --config-patch @/tmp/u-longhorn.yaml --mode=no-reboot 2>&1 | tail -10 || true
+          echo "=== 3) wait volume ready (<=4min) ==="
+          for i in $(seq 1 30); do
+            ST=$(talosctl -e $N -n $N get volumestatus u-longhorn -o jsonpath='{.spec.phase}' 2>/dev/null || true)
+            EM=$(talosctl -e $N -n $N get volumestatus u-longhorn -o jsonpath='{.spec.errorMessage}' 2>/dev/null || true)
+            echo "try$i phase=$ST err=$EM"
+            [ "$ST" = "ready" ] && break
+            sleep 8
+          done
+          echo "LH:uv|$(talosctl -e $N -n $N get volumestatus u-longhorn -o yaml 2>&1 | grep -E 'phase:|errorMessage:|location:|size:|targetPath' | tr '\n' ';')"
+          echo "LH:mounts|$(talosctl -e $N -n $N get mounts 2>&1 | grep -iE 'longhorn|/var/mnt' | tr '\n' ';')"
+          echo "LH:sel|$(talosctl -e $N -n $N get volumeconfig longhorn -o yaml 2>&1 | grep -E 'locator:|partition_label|targetPath|parentId' | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
