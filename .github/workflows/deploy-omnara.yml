@@ -74,17 +74,17 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'infisDiag2') }}
+        if: ${{ contains(inputs.stage, 'infisDiag3') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
-          set -euo pipefail
+          set +e
           NS=infisical
-          echo "=== error/fatal lines (prev) ==="
-          kubectl -n $NS logs deploy/infisical --previous --tail=300 2>&1 | grep -iE 'error|fatal|exception|refused|ECONN|ENOTFOUND|migrat|listen|ENCRYPTION_KEY|AUTH_SECRET|DB_|redis|postgres|prisma' | tail -25
-          echo "=== last 6 lines prev ==="
-          kubectl -n $NS logs deploy/infisical --previous --tail=6 2>&1 | cut -c1-400
+          L=$(kubectl -n $NS logs deploy/infisical --previous --tail=300 2>&1)
+          [ -z "$L" ] && L=$(kubectl -n $NS logs deploy/infisical --tail=300 2>&1)
+          echo "LH:err|$(echo "$L" | grep -iE 'error|fatal|refused|ECONN|ENOTFOUND|migrat|ENCRYPTION|AUTH_SECRET|prisma|redis|postgres|listen|EADDR|throw' | tail -22 | tr '\n' ';' | cut -c1-1800)"
+          echo "LH:tail|$(echo "$L" | tail -4 | tr '\n' ';' | cut -c1-1400)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
