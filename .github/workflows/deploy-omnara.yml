@@ -74,37 +74,25 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'btfix3') }}
+        if: ${{ contains(inputs.stage, 'btfix4') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          kubectl -n longhorn-system delete pod btp --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
-          cat <<'YAML' | kubectl apply -f -
-          apiVersion: v1
-          kind: Pod
-          metadata: {name: btp, namespace: longhorn-system}
-          spec:
-            restartPolicy: Never
-            nodeName: host-192-168-1-76
-            containers:
-            - name: p
-              image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","sleep 600"]
-              env:
-              - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: longhorn-obs-backup, key: AWS_ACCESS_KEY_ID}}}
-              - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: longhorn-obs-backup, key: AWS_SECRET_ACCESS_KEY}}}
-              volumeMounts: [{name: lh, mountPath: /lh, readOnly: true}]
-            volumes: [{name: lh, hostPath: {path: /var/lib/longhorn}}]
-          YAML
-          kubectl -n longhorn-system wait --for=condition=Ready pod/btp --timeout=120s 2>&1 | tail -1
-          BIN=/lh/engine-binaries/docker.io-longhornio-longhorn-engine-v1.13.0/longhorn
-          echo "LH:ENDPOINTS_plural|$(kubectl -n longhorn-system exec btp -- env AWS_ENDPOINTS=https://obs.cn-north-9.myhuaweicloud.com AWS_REGION=cn-north-9 sh -c "$BIN system-backup list s3://talos-lh-mig-20261206-4f7a@cn-north-9/ 2>&1; echo RC=\$?" 2>&1 | tr '\n' ';' | cut -c1-500)"
-          echo "LH:ENDPOINT_URL|$(kubectl -n longhorn-system exec btp -- env AWS_ENDPOINT_URL=https://obs.cn-north-9.myhuaweicloud.com AWS_REGION=cn-north-9 sh -c "$BIN system-backup list s3://talos-lh-mig-20261206-4f7a@cn-north-9/ 2>&1; echo RC=\$?" 2>&1 | tr '\n' ';' | cut -c1-500)"
-          kubectl -n longhorn-system delete pod btp --grace-period=0 --force >/dev/null 2>&1 || true
-          echo "LH:secretkeys|$(kubectl -n longhorn-system get secret longhorn-obs-backup -o json 2>&1 | python3 -c 'import sys,json;print(sorted(json.load(sys.stdin).get("data",{}).keys()))' 2>&1)"
+          AK=$(kubectl -n opencode-team get secret opencode-team-env -o jsonpath='{.data.OBS_AK}' | base64 -d)
+          SK=$(kubectl -n opencode-team get secret opencode-team-env -o jsonpath='{.data.OBS_SK}' | base64 -d)
+          kubectl -n longhorn-system create secret generic longhorn-obs-backup \
+            --from-literal=AWS_ACCESS_KEY_ID="$AK" \
+            --from-literal=AWS_SECRET_ACCESS_KEY="$SK" \
+            --from-literal=AWS_ENDPOINTS="https://obs.cn-north-9.myhuaweicloud.com" \
+            --from-literal=VIRTUAL_HOSTED_STYLE="true" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          kubectl -n longhorn-system patch backuptargets.longhorn.io default --type=merge -p "{\"spec\":{\"syncRequestedAt\":\"$NOW\"}}" >/dev/null 2>&1
+          for i in $(seq 1 15); do AV=$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.available}' 2>/dev/null||true); echo "try$i avail=$AV"; [ "$AV" = "true" ] && break; sleep 10; done
           echo "LH:avail|$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.available}' 2>&1)"
+          echo "LH:msg|$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.conditions[0].message}' 2>&1 | tail -c 260)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
