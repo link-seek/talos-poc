@@ -74,19 +74,22 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'octunnel') }}
+        if: ${{ contains(inputs.stage, 'finalstat') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "::add-mask::$OCTOK"
-          [ -n "$OCTOK" ] || { echo "FATAL no tunnel token"; exit 1; }
-          kubectl -n gateway create secret generic opencode-tunnel --from-literal=token="$OCTOK" --dry-run=client -o yaml | kubectl apply -f -
-          kubectl apply -f apps/gateway/opencode-tunnel-deploy.yaml 2>&1 | tail -5
-          kubectl -n gateway rollout status deploy/opencode-cloudflared --timeout=200s 2>&1 | tail -1 || true
-          echo "LH:pods|$(kubectl -n gateway get pods -l app=opencode-cloudflared -o wide --no-headers 2>&1 | tr '\n' ';')"
-          echo "LH:log|$(kubectl -n gateway logs -l app=opencode-cloudflared --tail=40 2>&1 | grep -iE 'registered tunnel connection|connection|error|unauthor|failed' | tail -4 | sed 's/[0-9T:.-]*Z//' | cut -c1-160 | tr '\n' ';')"
+          echo "LH:opencode|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)' | grep -v browserless | awk '{print $1"/"$2"="$3"("$4")"}' | tr '\n' ' ')"
+          echo "LH:cognee|$(kubectl -n cognee-trial get pods --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}' | tr '\n' ' ')"
+          echo "LH:browserless|$(kubectl -n gateway get pods -l app=browserless --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}')"
+          echo "LH:gogw|$(kubectl -n gateway get pods --no-headers 2>&1 | grep -E 'go-policy' | awk '{print $1"="$2"("$3")"}' | tr '\n' ' ')"
+          echo "LH:tunnel|$(kubectl -n gateway get pods -l app=opencode-cloudflared --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}' | tr '\n' ' ')"
+          echo "LH:pvc|$(kubectl get pvc -A --no-headers 2>&1 | grep -E 'opencode-(data|work)|cognee-data' | awk '{print $1"/"$2"=" $3}' | tr '\n' ' ')"
+          echo "LH:cogneehealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=10); c.request('GET','/health'); r=c.getresponse(); print(r.status,r.read()[:60])" 2>&1 | tr '\n' ' ')"
+          echo "LH:gogwhealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('opencode-go-policy.gateway.svc.cluster.local',14002,timeout=10); c.request('GET','/health/liveliness'); r=c.getresponse(); print(r.status,r.read()[:40])" 2>&1 | tr '\n' ' ')"
+          echo "LH:node76|$(kubectl describe node host-192-168-1-76 2>&1 | grep -A5 'Allocated resources' | grep -E 'cpu|memory' | tr -s ' ' | tr '\n' ';')"
+          echo "LH:secrets|$(for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns get secret --no-headers 2>/dev/null | awk -v n=$ns '{print n"/"$1}'; done | grep -E 'env|swr-pull' | tr '\n' ' ')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
