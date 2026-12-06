@@ -74,16 +74,16 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'precheck') }}
+        if: ${{ contains(inputs.stage, 'postcheck2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "LH:pods|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)|cognee-|omnara/|litellm-prod|opencode-go-policy|opendesign-go-policy|cognee-token' | grep -vE 'browserless.*jl' | awk '{print $1"/"$2"="$3}' | tr '\n' ' ' | cut -c1-700)"
-          echo "LH:coghealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H;c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=10);c.request('GET','/health');r=c.getresponse();print(r.status)" 2>&1 | tr '\n' ' ')"
-          echo "LH:litellm|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H;c=H.HTTPConnection('litellm-prod.gateway.svc.cluster.local',4000,timeout=8) if False else None" 2>&1; curl -s -o /dev/null -w '%{http_code}' -m 8 http://100.127.163.22:4000/health/liveliness 2>&1)"
           echo "LH:domains|$(for d in team-agent.xieyucheng.top opencode.xieyucheng.top opencode.yingxin.net.cn omnara.xieyucheng.top; do printf '%s=' $d; curl -s -o /dev/null -w '%{http_code} ' -m 20 https://$d/ 2>/dev/null; done)"
+          echo "LH:pods|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)|cognee-|omnara/|litellm-prod' | grep -vE 'browserless.*jl' | awk '$3!="Running"{print $1"/"$2"="$3}' | tr '\n' ' ')"
+          echo "LH:cog|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H;c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=10);c.request('GET','/health');r=c.getresponse();print(r.status)" 2>&1 | tr '\n' ' ')"
+          echo "LH:omnara|$(kubectl -n omnara get pods --no-headers 2>&1 | awk '$2!="1/1"{print $1"="$2"("$3")"}' | tr '\n' ' ')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
