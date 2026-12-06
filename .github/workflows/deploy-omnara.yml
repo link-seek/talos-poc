@@ -74,39 +74,21 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'uvapply') }}
+        if: ${{ contains(inputs.stage, 'vdbverify') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
           N=100.127.163.22
-          cat > /tmp/u-longhorn.yaml <<'EOF'
-          apiVersion: v1alpha1
-          kind: UserVolumeConfig
-          name: longhorn
-          provisioning:
-            diskSelector:
-              match: 'disk.transport == "virtio" && !system_disk'
-            filesystemSpec:
-              type: xfs
-          EOF
-          echo "=== help: apply-config patch flags ==="
-          talosctl apply-config --help 2>&1 | grep -iE 'config-patch|--file|mode' | head
-          echo "=== try1: talosctl patch machineconfig --patch @file ==="
-          talosctl -e $N -n $N patch machineconfig --patch @/tmp/u-longhorn.yaml --mode=no-reboot 2>&1 | tail -15 || echo "RC1=$?"
-          echo "=== volumeconfig present? ==="
-          talosctl -e $N -n $N get volumeconfig 2>&1 | grep -iE 'longhorn|seaweed' || echo "none"
-          echo "=== wait volume ready (<=5min) ==="
-          for i in $(seq 1 38); do
-            ST=$(talosctl -e $N -n $N get volumestatus u-longhorn -o jsonpath='{.spec.phase}' 2>/dev/null || true)
-            EM=$(talosctl -e $N -n $N get volumestatus u-longhorn -o jsonpath='{.spec.errorMessage}' 2>/dev/null || true)
-            echo "try$i phase=$ST err=$EM"
-            [ "$ST" = "ready" ] && break
-            sleep 8
-          done
-          echo "LH:uv|$(talosctl -e $N -n $N get volumestatus u-longhorn -o yaml 2>&1 | grep -E 'phase:|errorMessage:|location:|size:|targetPath' | tr '\n' ';')"
-          echo "LH:mounts|$(talosctl -e $N -n $N get mounts 2>&1 | grep -iE 'longhorn|vdb' | tr '\n' ';')"
+          echo "LH:mounts|$(talosctl -e $N -n $N get mounts 2>&1 | grep -iE 'seaweed|vdb' | tr '\n' ';')"
+          echo "LH:blockdevs|$(talosctl -e $N -n $N get blockdevices 2>&1 | grep -iE 'vdb' | tr '\n' ';')"
+          echo "LH:uvsea|$(talosctl -e $N -n $N get volumestatus u-seaweedfs -o yaml 2>&1 | grep -E 'phase:|location:|size:|targetPath' | tr '\n' ';')"
+          echo "LH:sea-consumers|$(kubectl get pods -A 2>&1 | grep -iE 'seaweed|weed' || echo none)"
+          echo "LH:lh-nodedisk|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks}' 2>&1)"
+          echo "LH:lh-setting|$(kubectl -n longhorn-system get settings.longhorn.io default-data-path -o jsonpath='{.value}' 2>&1)"
+          echo "LH:lh-vols|$(kubectl -n longhorn-system get volumes.longhorn.io --no-headers 2>&1 | awk '{print $1"="$4}' | tr '\n' ' ')"
+          echo "LH:workloads|$(kubectl get pods -n cognee-trial -n opencode-team --no-headers 2>&1 | wc -l) cognee+team pods"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
