@@ -74,14 +74,14 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'p2c') }}
+        if: ${{ contains(inputs.stage, 'p2d') }}
         run: |
           set -euo pipefail
-          kubectl -n gateway apply -f apps/storage/browserless.yaml 2>&1 | tail -4
-          kubectl -n gateway rollout status deploy/browserless --timeout=220s 2>&1 || true
-          echo "LH:bpod|$(kubectl -n gateway get pods -o wide --no-headers -l app=browserless 2>&1)"
-          echo "LH:svcver|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('browserless',3000,timeout=20); c.request('GET','/json/version'); r=c.getresponse(); print('SV',r.status,r.read()[:120])" 2>&1 | tr '\n' ';')"
-          echo "LH:svcpress|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('browserless',3000,timeout=20); c.request('GET','/pressure'); r=c.getresponse(); print('SP',r.status,r.read()[:80])" 2>&1 | tr '\n' ';')"
+          echo "LH:pods|$(kubectl -n gateway get pods -o wide --no-headers 2>&1 | grep browserless | tr '\n' ';')"
+          echo "LH:eps|$(kubectl -n gateway get endpoints browserless -o wide 2>&1 | tr '\n' ';')"
+          echo "LH:rs|$(kubectl -n gateway get rs -o wide --no-headers 2>&1 | grep browserless | tr '\n' ';')"
+          echo "LH:reqsum|$(kubectl describe node host-192-168-1-76 2>&1 | grep -A3 'Allocated resources' | tr '\n' ';' | tail -c 260)"
+          echo "LH:bigreq|$(for d in postgres redis rustfs api worker web maintenance cloudflared litellm-prod; do echo -n "$d="; kubectl -n gateway get deploy $d -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}' 2>/dev/null; echo -n ' '; done; for d in postgres redis rustfs api worker web maintenance cloudflared; do echo -n "om-$d="; kubectl -n omnara get deploy $d -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}' 2>/dev/null; echo -n ' '; done)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
