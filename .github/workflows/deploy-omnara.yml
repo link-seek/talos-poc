@@ -74,18 +74,14 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'p2a') }}
+        if: ${{ contains(inputs.stage, 'p2b') }}
         run: |
           set -euo pipefail
-          echo "LH:cf|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPSConnection('api.cloudflare.com',443,timeout=20); c.request('GET','/client/v4/'); r=c.getresponse(); print('CF',r.status)" 2>&1 | tr '\n' ';')"
-          echo "LH:alloc|$(kubectl get node host-192-168-1-76 -o jsonpath='{.status.allocatable.cpu} {.status.allocatable.memory}' 2>&1)"
-          echo "LH:top|$(kubectl top node host-192-168-1-76 --no-headers 2>&1 || echo no-metrics)"
-          echo "LH:req|$(kubectl describe node host-192-168-1-76 2>&1 | grep -A4 'Allocated resources' | tr '\n' ';' | tail -c 320)"
-          kubectl -n gateway apply -f apps/storage/browserless.yaml 2>&1 | tail -6
-          kubectl -n gateway rollout status deploy/browserless --timeout=200s 2>&1 || true
-          echo "LH:bpod|$(kubectl -n gateway get pods -o wide --no-headers -l app=browserless 2>&1)"
-          echo "LH:bhealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('browserless',3000,timeout=20); c.request('GET','/'); r=c.getresponse(); print('BH',r.status,r.read()[:80])" 2>&1 | tr '\n' ';')"
-          echo "LH:bver|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('browserless',3000,timeout=20); c.request('GET','/json/version'); r=c.getresponse(); print('BV',r.status,r.read()[:120])" 2>&1 | tr '\n' ';')"
+          IP=$(kubectl -n gateway get pod -l app=browserless -o jsonpath='{.items[0].status.podIP}' 2>&1)
+          echo "LH:bip|$IP"
+          for P in / /health /pressure /json/version /config /active; do
+            echo "LH:probe$P|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('$IP',3000,timeout=15); c.request('GET','$P'); r=c.getresponse(); print(r.status,r.read()[:70])" 2>&1 | tr '\n' ';')"
+          done
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
