@@ -74,18 +74,19 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'erpDiag2') }}
+        if: ${{ contains(inputs.stage, 'erpDiag3') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set +e
           NS=erpnext
-          echo "LH:allpods|$(kubectl -n $NS get pods -o wide --no-headers 2>&1 | awk '{print $1"="$3"@"$8" "$4}' | tr '\n' ';' | cut -c1-800)"
-          echo "LH:pvc|$(kubectl -n $NS get pvc --no-headers 2>&1 | awk '{print $1"="$2"/"$3"/"$6}' | tr '\n' ' ')"
-          echo "LH:ev|$(kubectl -n $NS get events --sort-by=.lastTimestamp 2>&1 | tail -12 | awk '{print $4,$5,$NF}' | tr '\n' ';')"
-          echo "LH:descm|$(kubectl -n $NS describe pod -l app.kubernetes.io/name=mariadb 2>&1 | grep -iE 'FailedScheduling|Insufficient|taint|Multi-Attach|FailedMount|ImagePull|Back-off|Warning' | tail -8 | tr '\n' ';' | cut -c1-900)"
-          echo "LH:descm2|$(kubectl -n $NS describe pod erpnext-mariadb-sts-0 2>&1 | grep -iE 'FailedScheduling|Insufficient|taint|Multi-Attach|FailedMount|ImagePull|Back-off|Warning|Event' | tail -8 | tr '\n' ';' | cut -c1-900)"
+          echo "LH:rsErr|$(kubectl -n $NS describe rs 2>&1 | grep -iE 'capabilities|kyverno|violat|denied|cannot|error' | tail -4 | tr '\n' ';' | cut -c1-700)"
+          echo "LH:pols|$(kubectl get clusterpolicy,validatingpolicies.policies.kyverno.io 2>&1 | awk '{print $1}' | tr '\n' ' ')"
+          echo "LH:polcap|$(kubectl get validatingpolicies.policies.kyverno.io 2>&1 | head -20)"
+          echo "LH:pvc|$(kubectl -n $NS get pvc erpnext -o jsonpath='{.spec.storageClassName}|vol={.spec.volumeName}|am={.spec.accessModes}' 2>&1)"
+          echo "LH:mariaSTS|$(kubectl -n $NS get sts erpnext-mariadb-sts -o jsonpath='{.status}' 2>&1 | cut -c1-200)"
+          echo "LH:mariaPod|$(kubectl -n $NS get pods -l app.kubernetes.io/name=mariadb -o wide --no-headers 2>&1)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
