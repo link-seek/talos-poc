@@ -86,14 +86,12 @@ jobs:
           echo "LH:pod|$(kubectl -n gateway get pods -o wide --no-headers -l app=opencode-go-policy 2>&1);$(kubectl -n gateway get pods -o wide --no-headers -l app=opendesign-go-policy 2>&1)"
           e1=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('opencode-go-policy',14002,timeout=20); c.request('GET','/health/liveliness'); r=c.getresponse(); print('HG',r.status)" 2>&1 | tr '\n' ';')
           echo "LH:ghealth|$e1"
-          e2=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import os,http.client as H; c=H.HTTPConnection('opencode-go-policy',14002,timeout=30); c.request('GET','/v1/models',headers={'Authorization':'Bearer '+os.environ.get('OPENCODE_API_KEY','')}); r=c.getresponse(); print('MG',r.status,r.read()[:90])" 2>&1 | tr '\n' ';')
+          e2=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import os,http.client as H; c=H.HTTPConnection('opencode-go-policy',14002,timeout=30); c.request('GET','/v1/models',headers={'Authorization':'Bearer '+os.environ.get('OPENCODE_API_KEY','')}); r=c.getresponse(); print('MG',r.status,r.read()[:80])" 2>&1 | tr '\n' ';')
           echo "LH:gmodels|$e2"
-          e3=$(kubectl -n gateway exec deploy/litellm-prod -- env YK="$YK" python -c "import os,json,http.client as H; c=H.HTTPConnection('opencode-go-policy',14002,timeout=60); b=json.dumps({'model':'muse-spark-1.3-contributor','messages':[{'role':'user','content':'say OK'}],'max_tokens':8}).encode(); c.request('POST','/v1/chat/completions',body=b,headers={'Authorization':'Bearer '+os.environ['YK'],'Content-Type':'application/json'}); r=c.getresponse(); print('XG',r.status,r.read()[:150])" 2>&1 | tr '\n' ';')
+          e3=$(kubectl -n gateway exec deploy/litellm-prod -- env YK="$YK" python -c "import os,json,http.client as H; c=H.HTTPConnection('opencode-go-policy',14002,timeout=60); b=json.dumps({'model':'muse-spark-1.3-contributor','messages':[{'role':'user','content':'say OK'}],'max_tokens':8}).encode(); c.request('POST','/v1/chat/completions',body=b,headers={'Authorization':'Bearer '+os.environ['YK'],'Content-Type':'application/json'}); r=c.getresponse(); print('XG',r.status,r.read()[:120])" 2>&1 | tr '\n' ';')
           echo "LH:gmuse|$e3"
           f1=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('opendesign-go-policy',14003,timeout=20); c.request('GET','/health/liveliness'); r=c.getresponse(); print('HO',r.status)" 2>&1 | tr '\n' ';')
           echo "LH:odhealth|$f1"
-          f2=$(kubectl -n gateway exec deploy/litellm-prod -- env YK="$YK" python -c "import os,http.client as H; c=H.HTTPConnection('opendesign-go-policy',14003,timeout=30); c.request('GET','/v1/models',headers={'Authorization':'Bearer '+os.environ['YK']}); r=c.getresponse(); print('MO',r.status,r.read()[:90])" 2>&1 | tr '\n' ';')
-          echo "LH:odmodels|$f2"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
