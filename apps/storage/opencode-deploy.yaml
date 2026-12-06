@@ -1,0 +1,796 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: opencode-team
+    app.kubernetes.io/instance: opencode-team-opencode-team
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: opencode
+    helm.sh/chart: opencode-0.2.4_991095ef5620
+    helm.toolkit.fluxcd.io/name: opencode-team
+    helm.toolkit.fluxcd.io/namespace: flux-system
+  name: opencode
+  namespace: opencode-team
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: opencode-team
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: opencode-team
+        app.kubernetes.io/instance: opencode-team-opencode-team
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: opencode
+        helm.sh/chart: opencode-0.2.4_991095ef5620
+    spec:
+      containers:
+      - args:
+        - serve
+        - --port
+        - '4097'
+        - --hostname
+        - 0.0.0.0
+        command:
+        - /bin/sh
+        - /entrypoint/entrypoint.sh
+        env:
+        - name: PIPELINE_MANAGED
+          value: 'true'
+        - name: TMPDIR
+          value: /tmp
+        - name: LITELLM_BASE_URL
+          value: http://100.127.163.22:4000
+        - name: SSH_TARGETS
+          value: mesh-hw-21 mesh-hw-41
+        - name: SMTP_HOST
+          value: smtp.163.com
+        - name: SMTP_PORT
+          value: '465'
+        - name: SMTP_USER
+          value: 122306789@163.com
+        - name: SMTP_FROM
+          value: 122306789@163.com
+        - name: MAIL_DEFAULT_TO
+          value: xieyucheng@outlook.com
+        - name: BROWSER_CDP_URL
+          value: ws://browserless.gateway.svc.cluster.local:3000/chromium
+        - name: OPEN_DESIGN_BROWSER_URL
+          value: http://browserless.gateway.svc.cluster.local:3000
+        - name: LITELLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: LITELLM_API_KEY
+              name: opencode-team-env
+        - name: MAAS_KEY
+          valueFrom:
+            secretKeyRef:
+              key: MAAS_KEY
+              name: opencode-team-env
+        - name: OBS_AK
+          valueFrom:
+            secretKeyRef:
+              key: OBS_AK
+              name: opencode-team-env
+        - name: OBS_SK
+          valueFrom:
+            secretKeyRef:
+              key: OBS_SK
+              name: opencode-team-env
+        - name: OBS_ENDPOINT
+          value: https://obs.cn-north-9.myhuaweicloud.com
+        - name: GH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: GH_TOKEN
+              name: opencode-team-env
+        - name: OPENCODE_SERVER_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: OPENCODE_SERVER_PASSWORD
+              name: opencode-team-env
+        - name: V100_SSH_KEY
+          valueFrom:
+            secretKeyRef:
+              key: V100_SSH_KEY
+              name: opencode-team-env
+        - name: OPENCODE_SERVER_USERNAME
+          value: team
+        - name: COGNEE_DEFAULT_USER
+          value: team
+        - name: COGNEE_ALLOW_DEFAULT_IDENTITY
+          value: '1'
+        - name: COGNEE_BROKER_URL
+          value: http://cognee-token-broker.cognee-trial.svc.cluster.local:8787
+        - name: COGNEE_BROKER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: COGNEE_BROKER_TOKEN
+              name: opencode-team-env
+        - name: CLOUDFLARE_API_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: CLOUDFLARE_API_TOKEN
+              name: opencode-team-env
+        - name: CF_AI_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: CF_AI_TOKEN
+              name: opencode-team-env
+        - name: SMTP_PASS
+          valueFrom:
+            secretKeyRef:
+              key: SMTP_PASS
+              name: opencode-team-env
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-team@sha256:f981dde9897bbd9a2aa5bf34204b2401481002c75e591445568153397b5ae731
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 4097
+            scheme: HTTP
+          initialDelaySeconds: 180
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 10
+        name: opencode
+        ports:
+        - containerPort: 4097
+          name: http
+          protocol: TCP
+        - containerPort: 2222
+          name: ssh
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 4097
+            scheme: HTTP
+          initialDelaySeconds: 90
+          periodSeconds: 15
+          successThreshold: 1
+          timeoutSeconds: 10
+        resources:
+          limits:
+            cpu: '3'
+            memory: 8Gi
+          requests:
+            cpu: 150m
+            memory: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: true
+          capabilities:
+            add:
+            - SETUID
+            - SETGID
+            - CHOWN
+            - DAC_OVERRIDE
+            - FOWNER
+            - SYS_CHROOT
+            - AUDIT_WRITE
+            drop:
+            - ALL
+          readOnlyRootFilesystem: false
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /workspace
+          name: prod-work
+        - mountPath: /root/.local/share/opencode
+          name: prod-data
+        - mountPath: /root
+          name: root-home
+        - mountPath: /entrypoint
+          name: entrypoint
+        - mountPath: /tmp
+          name: tmp
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      initContainers:
+      - command:
+        - /bin/sh
+        - -c
+        - cp -a /root/. /seed/
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-team@sha256:f981dde9897bbd9a2aa5bf34204b2401481002c75e591445568153397b5ae731
+        imagePullPolicy: IfNotPresent
+        name: root-home-seed
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /seed
+          name: root-home
+      restartPolicy: Always
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: prod-work
+        persistentVolumeClaim:
+          claimName: opencode-work
+      - name: prod-data
+        persistentVolumeClaim:
+          claimName: opencode-data
+      - configMap:
+          defaultMode: 493
+          name: opencode-entrypoint
+        name: entrypoint
+      - emptyDir: {}
+        name: root-home
+      - emptyDir: {}
+        name: tmp
+status:
+  availableReplicas: 1
+  conditions:
+  - lastTransitionTime: '2026-12-05T06:13:12Z'
+    lastUpdateTime: '2026-12-05T06:13:12Z'
+    message: Deployment has minimum availability.
+    reason: MinimumReplicasAvailable
+    status: 'True'
+    type: Available
+  - lastTransitionTime: '2026-11-27T10:57:29Z'
+    lastUpdateTime: '2026-12-05T06:13:12Z'
+    message: ReplicaSet "opencode-76cd869449" has successfully progressed.
+    reason: NewReplicaSetAvailable
+    status: 'True'
+    type: Progressing
+  observedGeneration: 25
+  readyReplicas: 1
+  replicas: 1
+  terminatingReplicas: 0
+  updatedReplicas: 1
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: opencode
+    app.kubernetes.io/instance: opencode-xieyucheng-opencode-xieyucheng
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: opencode
+    helm.sh/chart: opencode-0.2.4_991095ef5620
+    helm.toolkit.fluxcd.io/name: opencode-xieyucheng
+    helm.toolkit.fluxcd.io/namespace: flux-system
+  name: opencode
+  namespace: opencode-xieyucheng
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: opencode
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: opencode
+        app.kubernetes.io/instance: opencode-xieyucheng-opencode-xieyucheng
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: opencode
+        helm.sh/chart: opencode-0.2.4_991095ef5620
+    spec:
+      containers:
+      - args:
+        - serve
+        - --port
+        - '4097'
+        - --hostname
+        - 0.0.0.0
+        command:
+        - /bin/sh
+        - /entrypoint/entrypoint.sh
+        env:
+        - name: PATH
+          value: /opt/opencode-tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        - name: PIPELINE_MANAGED
+          value: 'true'
+        - name: COGNEE_BASE_URL
+          value: http://cognee.cognee-trial.svc.cluster.local:8001
+        - name: COGNEE_BROKER_URL
+          value: http://cognee-token-broker.cognee-trial.svc.cluster.local:8787
+        - name: COGNEE_BROKER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: COGNEE_BROKER_TOKEN
+              name: opencode-xieyucheng-env
+        - name: COGNEE_DEFAULT_USER
+          value: xieyucheng
+        - name: COGNEE_ALLOW_DEFAULT_IDENTITY
+          value: '1'
+        - name: COGNEE_IDLE_DEBOUNCE_MS
+          value: '60000'
+        - name: COGNEE_MIN_TRANSCRIPT_CHARS
+          value: '80'
+        - name: COGNEE_DEBUG
+          value: '1'
+        - name: LITELLM_BASE_URL
+          value: http://opencode-go-policy.gateway.svc.cluster.local:14002
+        - name: SSH_TARGETS
+          value: mesh-hw-21 mesh-hw-41
+        - name: SMTP_HOST
+          value: smtp.163.com
+        - name: SMTP_PORT
+          value: '465'
+        - name: SMTP_USER
+          value: 122306789@163.com
+        - name: SMTP_FROM
+          value: 122306789@163.com
+        - name: MAIL_DEFAULT_TO
+          value: xieyucheng@outlook.com
+        - name: BROWSER_CDP_URL
+          value: ws://browserless.gateway.svc.cluster.local:3000/chromium
+        - name: OPEN_DESIGN_BROWSER_URL
+          value: http://browserless.gateway.svc.cluster.local:3000
+        - name: LITELLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: LITELLM_API_KEY
+              name: opencode-xieyucheng-env
+        - name: COROUTER_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: COROUTER_API_KEY
+              name: opencode-xieyucheng-env
+        - name: GH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: GH_TOKEN
+              name: opencode-xieyucheng-env
+        - name: OPENCODE_SERVER_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: OPENCODE_SERVER_PASSWORD
+              name: opencode-xieyucheng-env
+        - name: V100_SSH_KEY
+          valueFrom:
+            secretKeyRef:
+              key: V100_SSH_KEY
+              name: opencode-xieyucheng-env
+        - name: CLOUDFLARE_API_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: CLOUDFLARE_API_TOKEN
+              name: opencode-xieyucheng-env
+        - name: CF_AI_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: CF_AI_TOKEN
+              name: opencode-xieyucheng-env
+        - name: HCLOUD_AK
+          valueFrom:
+            secretKeyRef:
+              key: HCLOUD_AK
+              name: opencode-xieyucheng-env
+        - name: HCLOUD_SK
+          valueFrom:
+            secretKeyRef:
+              key: HCLOUD_SK
+              name: opencode-xieyucheng-env
+        - name: SMTP_PASS
+          valueFrom:
+            secretKeyRef:
+              key: SMTP_PASS
+              name: opencode-xieyucheng-env
+        - name: ALIBABACLOUD_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              key: ALIBABACLOUD_ACCESS_KEY_ID
+              name: opencode-xieyucheng-env
+        - name: ALIBABACLOUD_ACCESS_KEY_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: ALIBABACLOUD_ACCESS_KEY_SECRET
+              name: opencode-xieyucheng-env
+        - name: ALIBABACLOUD_REGION_ID
+          value: cn-hangzhou
+        - name: OCI_CLI_USER
+          value: ocid1.user.oc1..aaaaaaaalhn53cu72kvifu34crgpabqpm5xhm424yj56n4g2ca2cxn3hs4ca
+        - name: OCI_CLI_FINGERPRINT
+          value: 53:47:c7:ea:5d:3d:3e:cc:58:99:99:e9:cb:5e:7b:96
+        - name: OCI_CLI_TENANCY
+          value: ocid1.tenancy.oc1..aaaaaaaa3znvscn322jewkqpty3phxuw6x7tkitevjmh5o55qfp3ffevfcaq
+        - name: OCI_CLI_REGION
+          value: ap-tokyo-1
+        - name: OCI_CLI_KEY_CONTENT
+          valueFrom:
+            secretKeyRef:
+              key: OCI_CLI_KEY_CONTENT
+              name: opencode-xieyucheng-env
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:715f8d498d4fc081244cf3cb480a5604a97fc43f0aafc1e7c8e89152a795b29c
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 4097
+            scheme: HTTP
+          initialDelaySeconds: 180
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 10
+        name: opencode
+        ports:
+        - containerPort: 4097
+          name: http
+          protocol: TCP
+        - containerPort: 2222
+          name: ssh
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 4097
+            scheme: HTTP
+          initialDelaySeconds: 90
+          periodSeconds: 15
+          successThreshold: 1
+          timeoutSeconds: 10
+        resources:
+          limits:
+            cpu: '3'
+            memory: 8Gi
+          requests:
+            cpu: 150m
+            memory: 1Gi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /workspace
+          name: prod-work
+        - mountPath: /root/.local/share/opencode
+          name: prod-data
+        - mountPath: /entrypoint
+          name: entrypoint
+        - mountPath: /opt/opencode-tools
+          name: tools
+          readOnly: true
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      initContainers:
+      - command:
+        - /bin/sh
+        - -c
+        - cp -a /tools/. /opt/opencode-tools/
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools-bin@sha256:91b5a2161adc1eecb217e2b8e49f639f4d8af999e986a32e04667c3f9ebbe5da
+        imagePullPolicy: IfNotPresent
+        name: tools
+        resources:
+          limits:
+            cpu: 500m
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /opt/opencode-tools
+          name: tools
+      - command:
+        - sh
+        - -c
+        - mkdir -p /workspace /root/.local/share/opencode && chown -R root:root /workspace
+          /root/.local/share/opencode || true
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:715f8d498d4fc081244cf3cb480a5604a97fc43f0aafc1e7c8e89152a795b29c
+        imagePullPolicy: IfNotPresent
+        name: init-dirs
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /workspace
+          name: prod-work
+        - mountPath: /root/.local/share/opencode
+          name: prod-data
+      restartPolicy: Always
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: prod-work
+        persistentVolumeClaim:
+          claimName: opencode-work
+      - name: prod-data
+        persistentVolumeClaim:
+          claimName: opencode-data
+      - configMap:
+          defaultMode: 493
+          name: opencode-entrypoint
+        name: entrypoint
+      - emptyDir: {}
+        name: tools
+status:
+  availableReplicas: 1
+  conditions:
+  - lastTransitionTime: '2026-12-05T08:30:23Z'
+    lastUpdateTime: '2026-12-05T08:30:23Z'
+    message: Deployment has minimum availability.
+    reason: MinimumReplicasAvailable
+    status: 'True'
+    type: Available
+  - lastTransitionTime: '2026-11-27T10:56:30Z'
+    lastUpdateTime: '2026-12-05T08:30:23Z'
+    message: ReplicaSet "opencode-86448c78c4" has successfully progressed.
+    reason: NewReplicaSetAvailable
+    status: 'True'
+    type: Progressing
+  observedGeneration: 52
+  readyReplicas: 1
+  replicas: 1
+  terminatingReplicas: 0
+  updatedReplicas: 1
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: opencode
+    app.kubernetes.io/instance: opencode-yingxin-opencode-yingxin
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: opencode
+    helm.sh/chart: opencode-0.2.4_991095ef5620
+    helm.toolkit.fluxcd.io/name: opencode-yingxin
+    helm.toolkit.fluxcd.io/namespace: flux-system
+  name: opencode
+  namespace: opencode-yingxin
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: opencode
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: opencode
+        app.kubernetes.io/instance: opencode-yingxin-opencode-yingxin
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: opencode
+        helm.sh/chart: opencode-0.2.4_991095ef5620
+    spec:
+      containers:
+      - args:
+        - serve
+        - --port
+        - '4097'
+        - --hostname
+        - 0.0.0.0
+        command:
+        - /bin/sh
+        - /entrypoint/entrypoint.sh
+        env:
+        - name: PIPELINE_MANAGED
+          value: 'true'
+        - name: COGNEE_BASE_URL
+          value: http://cognee.cognee-trial.svc.cluster.local:8001
+        - name: COGNEE_BROKER_URL
+          value: http://cognee-token-broker.cognee-trial.svc.cluster.local:8787
+        - name: COGNEE_BROKER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: COGNEE_BROKER_TOKEN
+              name: opencode-yingxin-env
+        - name: COGNEE_DEFAULT_USER
+          value: yingxin
+        - name: COGNEE_ALLOW_DEFAULT_IDENTITY
+          value: '1'
+        - name: COGNEE_IDLE_DEBOUNCE_MS
+          value: '60000'
+        - name: COGNEE_MIN_TRANSCRIPT_CHARS
+          value: '80'
+        - name: COGNEE_DEBUG
+          value: '1'
+        - name: LITELLM_BASE_URL
+          value: http://100.127.163.22:4000
+        - name: SSH_TARGETS
+          value: mesh-hw-21 mesh-hw-41
+        - name: SMTP_HOST
+          value: smtp.163.com
+        - name: SMTP_PORT
+          value: '465'
+        - name: SMTP_USER
+          value: 122306789@163.com
+        - name: SMTP_FROM
+          value: 122306789@163.com
+        - name: MAIL_DEFAULT_TO
+          value: xieyucheng@outlook.com
+        - name: BROWSER_CDP_URL
+          value: ws://browserless.gateway.svc.cluster.local:3000/chromium
+        - name: OPEN_DESIGN_BROWSER_URL
+          value: http://browserless.gateway.svc.cluster.local:3000
+        - name: LITELLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: LITELLM_API_KEY
+              name: opencode-yingxin-env
+        - name: COROUTER_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: COROUTER_API_KEY
+              name: opencode-yingxin-env
+        - name: GH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: GH_TOKEN
+              name: opencode-yingxin-env
+        - name: OPENCODE_SERVER_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: OPENCODE_SERVER_PASSWORD
+              name: opencode-yingxin-env
+        - name: V100_SSH_KEY
+          valueFrom:
+            secretKeyRef:
+              key: V100_SSH_KEY
+              name: opencode-yingxin-env
+        - name: CLOUDFLARE_API_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: CLOUDFLARE_API_TOKEN
+              name: opencode-yingxin-env
+        - name: CF_AI_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: CF_AI_TOKEN
+              name: opencode-yingxin-env
+        - name: HCLOUD_AK
+          valueFrom:
+            secretKeyRef:
+              key: HCLOUD_AK
+              name: opencode-yingxin-env
+        - name: HCLOUD_SK
+          valueFrom:
+            secretKeyRef:
+              key: HCLOUD_SK
+              name: opencode-yingxin-env
+        - name: SMTP_PASS
+          valueFrom:
+            secretKeyRef:
+              key: SMTP_PASS
+              name: opencode-yingxin-env
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:2c5947b793de2b8adbfa476462c892a2d84f8b3d0077f648c00e794ebe556e7f
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 4097
+            scheme: HTTP
+          initialDelaySeconds: 180
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 10
+        name: opencode
+        ports:
+        - containerPort: 4097
+          name: http
+          protocol: TCP
+        - containerPort: 2222
+          name: ssh
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 4097
+            scheme: HTTP
+          initialDelaySeconds: 90
+          periodSeconds: 15
+          successThreshold: 1
+          timeoutSeconds: 10
+        resources:
+          limits:
+            cpu: '3'
+            memory: 8Gi
+          requests:
+            cpu: 150m
+            memory: 1Gi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /workspace
+          name: prod-work
+        - mountPath: /root/.local/share/opencode
+          name: prod-data
+        - mountPath: /entrypoint
+          name: entrypoint
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      initContainers:
+      - command:
+        - sh
+        - -c
+        - mkdir -p /workspace /root/.local/share/opencode && chown -R root:root /workspace
+          /root/.local/share/opencode || true
+        env:
+        - name: LITELLM_BASE_URL
+          value: http://100.127.163.22:4000
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:2c5947b793de2b8adbfa476462c892a2d84f8b3d0077f648c00e794ebe556e7f
+        imagePullPolicy: IfNotPresent
+        name: init-dirs
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /workspace
+          name: prod-work
+        - mountPath: /root/.local/share/opencode
+          name: prod-data
+      restartPolicy: Always
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: prod-work
+        persistentVolumeClaim:
+          claimName: opencode-work
+      - name: prod-data
+        persistentVolumeClaim:
+          claimName: opencode-data
+      - configMap:
+          defaultMode: 493
+          name: opencode-entrypoint
+        name: entrypoint
+status:
+  availableReplicas: 1
+  conditions:
+  - lastTransitionTime: '2026-12-05T16:32:43Z'
+    lastUpdateTime: '2026-12-05T16:32:43Z'
+    message: Deployment has minimum availability.
+    reason: MinimumReplicasAvailable
+    status: 'True'
+    type: Available
+  - lastTransitionTime: '2026-11-27T10:57:31Z'
+    lastUpdateTime: '2026-12-05T16:32:43Z'
+    message: ReplicaSet "opencode-6cc58b7cd" has successfully progressed.
+    reason: NewReplicaSetAvailable
+    status: 'True'
+    type: Progressing
+  observedGeneration: 43
+  readyReplicas: 1
+  replicas: 1
+  terminatingReplicas: 0
+  updatedReplicas: 1
