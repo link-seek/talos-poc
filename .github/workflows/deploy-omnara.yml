@@ -74,7 +74,7 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'vdbpeek') }}
+        if: ${{ contains(inputs.stage, 'vdbpeek2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
@@ -93,7 +93,7 @@ jobs:
             - name: peek
               image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
               command: ["sh","-c","mkdir -p /mnt/v; blkid /dev/vdb 2>&1; mount -o ro /dev/vdb /mnt/v 2>&1 && { echo CONTENTSLS:; ls -la /mnt/v 2>&1; echo TOPCOUNT:; ls -A /mnt/v 2>/dev/null | wc -l; echo DU:; du -sh /mnt/v/* 2>/dev/null; umount /mnt/v; echo UNMOUNTED; } || echo MOUNTFAIL"]
-              securityContext: {privileged: true}
+              securityContext: {privileged: true, runAsUser: 0, runAsGroup: 0}
               volumeMounts:
               - {name: dev, mountPath: /dev}
             volumes:
