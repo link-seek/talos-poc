@@ -74,75 +74,21 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'aligen') }}
+        if: ${{ contains(inputs.stage, 'aliget') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
           CP=100.127.163.22
-          SID=9eb95ae7caf9e60fa49efe5080394e4bfbe49875f1fb79dbf3a0b1cbb9fec8d4
           talosctl -n $CP get mc v1alpha1 -o yaml > /tmp/mc1.yaml 2>/dev/null || true
-          echo "LH:mc_bytes|$(wc -c </tmp/mc1.yaml)"
-          python3 - "$SID" <<'PY'
-          import sys,yaml,base64,gzip
-          SID=sys.argv[1]
-          raw=open('/tmp/mc1.yaml').read()
-          docs=[x for x in yaml.safe_load_all(raw) if x]
-          def find_mc(o,depth=0):
-              if depth>6: return None
-              if isinstance(o,dict):
-                  if 'machine' in o and isinstance(o.get('machine'),dict) and ('cluster' in o or 'version' in o):
-                      return o
-                  for v in o.values():
-                      r=find_mc(v,depth+1)
-                      if r is not None: return r
-              elif isinstance(o,str) and ('machine:' in o or '"machine"' in o):
-                  try:
-                      return find_mc(yaml.safe_load(o),depth+1)
-                  except Exception:
-                      return None
-              elif isinstance(o,list):
-                  for v in o:
-                      r=find_mc(v,depth+1)
-                      if r is not None: return r
-              return None
-          # diagnostics
-          for i,x in enumerate(docs):
-              if isinstance(x,dict):
-                  print('LH:doc%d|topkeys=%s spec_type=%s'%(i,list(x.keys()),type(x.get('spec')).__name__))
-          mc=find_mc(docs)
-          if not mc:
-              print('LH:ERR|no machine doc')
-              for i,x in enumerate(docs):
-                  s=x.get('spec') if isinstance(x,dict) else None
-                  print('LH:spec%d_head|%s'%(i,repr(s)[:220] if s is not None else 'None'))
-              sys.exit(1)
-          machine=mc['machine']; cluster=mc.get('cluster',{}) or {}
-          machine['type']='worker'
-          machine.setdefault('network',{})['hostname']='talos-ali-sz'
-          inst=machine.setdefault('install',{})
-          inst['disk']='/dev/vda'
-          inst['image']=f'factory.talos.dev/installer/{SID}:v1.14.7'
-          inst['wipe']=False
-          machine.setdefault('kubelet',{})['nodeIP']={'validSubnets':['172.30.176.0/20']}
-          cluster.pop('etcd',None)
-          out={'version':'v1alpha1','machine':machine,'cluster':cluster}
-          open('/tmp/worker.yaml','w').write(yaml.safe_dump(out,sort_keys=False))
-          b=open('/tmp/worker.yaml','rb').read()
-          print('LH:built|bytes=%d type=%s host=%s disk=%s'%(len(b),machine.get('type'),machine['network'].get('hostname'),inst.get('disk')))
-          print('LH:install_image|%s'%inst.get('image'))
-          print('LH:cp_endpoint|%s'%(cluster.get('controlPlane') or {}).get('endpoint'))
-          print('LH:cluster_name|%s'%cluster.get('clusterName'))
-          print('LH:has_token|%s'%('yes' if machine.get('token') else 'no'))
-          print('LH:has_machine_ca|%s'%('yes' if (machine.get('ca') or {}).get('crt') else 'no'))
-          print('LH:has_cluster_ca|%s'%('yes' if (cluster.get('ca') or {}).get('crt') else 'no'))
-          enc=base64.b64encode(gzip.compress(b)).decode()
-          print('B64MC:'+enc)
+          python3 - <<'PY'
+          import base64
+          b=open('/tmp/mc1.yaml','rb').read()
+          print('LH:bytes|%d'%len(b))
+          print('B64RAW:'+base64.b64encode(b).decode())
           PY
-          echo "=== validate ==="
-          talosctl validate --mode cloud --config /tmp/worker.yaml 2>&1 | tail -8 || true
-          echo "LH:validate_done"
+          echo "LH:done"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
