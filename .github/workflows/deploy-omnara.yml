@@ -74,24 +74,18 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'gw') }}
-        env:
-          YK: ${{ secrets.YINGXIN_KEY }}
+        if: ${{ contains(inputs.stage, 'p2a') }}
         run: |
           set -euo pipefail
-          echo "::add-mask::$YK"
-          kubectl -n gateway apply -f apps/storage/gateway-tokyo.yaml 2>&1 | tail -8
-          kubectl -n gateway delete deploy go-policy-tokyo --ignore-not-found >/dev/null 2>&1 || true
-          for d in opencode-go-policy opendesign-go-policy; do kubectl -n gateway rollout status deploy/$d --timeout=220s 2>&1 || true; done
-          echo "LH:pod|$(kubectl -n gateway get pods -o wide --no-headers -l app=opencode-go-policy 2>&1);$(kubectl -n gateway get pods -o wide --no-headers -l app=opendesign-go-policy 2>&1)"
-          e1=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('opencode-go-policy',14002,timeout=20); c.request('GET','/health/liveliness'); r=c.getresponse(); print('HG',r.status)" 2>&1 | tr '\n' ';')
-          echo "LH:ghealth|$e1"
-          e2=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import os,http.client as H; c=H.HTTPConnection('opencode-go-policy',14002,timeout=30); c.request('GET','/v1/models',headers={'Authorization':'Bearer '+os.environ.get('OPENCODE_API_KEY','')}); r=c.getresponse(); print('MG',r.status,r.read()[:80])" 2>&1 | tr '\n' ';')
-          echo "LH:gmodels|$e2"
-          e3=$(kubectl -n gateway exec deploy/litellm-prod -- env YK="$YK" python -c "import os,json,http.client as H; c=H.HTTPConnection('opencode-go-policy',14002,timeout=60); b=json.dumps({'model':'muse-spark-1.3-contributor','messages':[{'role':'user','content':'say OK'}],'max_tokens':8}).encode(); c.request('POST','/v1/chat/completions',body=b,headers={'Authorization':'Bearer '+os.environ['YK'],'Content-Type':'application/json'}); r=c.getresponse(); print('XG',r.status,r.read()[:120])" 2>&1 | tr '\n' ';')
-          echo "LH:gmuse|$e3"
-          f1=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('opendesign-go-policy',14003,timeout=20); c.request('GET','/health/liveliness'); r=c.getresponse(); print('HO',r.status)" 2>&1 | tr '\n' ';')
-          echo "LH:odhealth|$f1"
+          echo "LH:cf|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPSConnection('api.cloudflare.com',443,timeout=20); c.request('GET','/client/v4/'); r=c.getresponse(); print('CF',r.status)" 2>&1 | tr '\n' ';')"
+          echo "LH:alloc|$(kubectl get node host-192-168-1-76 -o jsonpath='{.status.allocatable.cpu} {.status.allocatable.memory}' 2>&1)"
+          echo "LH:top|$(kubectl top node host-192-168-1-76 --no-headers 2>&1 || echo no-metrics)"
+          echo "LH:req|$(kubectl describe node host-192-168-1-76 2>&1 | grep -A4 'Allocated resources' | tr '\n' ';' | tail -c 320)"
+          kubectl -n gateway apply -f apps/storage/browserless.yaml 2>&1 | tail -6
+          kubectl -n gateway rollout status deploy/browserless --timeout=200s 2>&1 || true
+          echo "LH:bpod|$(kubectl -n gateway get pods -o wide --no-headers -l app=browserless 2>&1)"
+          echo "LH:bhealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('browserless',3000,timeout=20); c.request('GET','/'); r=c.getresponse(); print('BH',r.status,r.read()[:80])" 2>&1 | tr '\n' ';')"
+          echo "LH:bver|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('browserless',3000,timeout=20); c.request('GET','/json/version'); r=c.getresponse(); print('BV',r.status,r.read()[:120])" 2>&1 | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
