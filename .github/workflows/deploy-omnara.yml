@@ -74,36 +74,34 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'infisFix') }}
+        if: ${{ contains(inputs.stage, 'infisSignup') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
-          set -euo pipefail
-          NS=infisical
-          ENC=$(openssl rand -hex 16); AUTH=$(openssl rand -hex 16)
-          ENCB=$(printf %s "$ENC" | base64 -w0); AUTHB=$(printf %s "$AUTH" | base64 -w0)
-          kubectl -n $NS patch secret infisical-env --type=merge -p "{\"data\":{\"ENCRYPTION_KEY\":\"$ENCB\",\"AUTH_SECRET\":\"$AUTHB\"}}" 2>&1 | tail -1
-          PV=$(kubectl -n $NS get pvc infisical-pg -o jsonpath='{.spec.volumeName}' 2>/dev/null||true)
-          kubectl -n $NS scale deploy/infisical --replicas=0 2>&1 | tail -1
-          kubectl -n $NS scale deploy/infisical-postgres --replicas=0 2>&1 | tail -1
-          kubectl -n $NS wait --for=delete pod -l app=infisical-postgres --timeout=120s 2>&1 | tail -1 || true
-          kubectl -n $NS wait --for=delete pod -l app=infisical --timeout=120s 2>&1 | tail -1 || true
-          kubectl -n $NS delete pvc infisical-pg --ignore-not-found 2>&1 | tail -1
-          [ -n "$PV" ] && kubectl delete pv "$PV" --ignore-not-found 2>&1 | tail -1
-          cat <<'YAML' | kubectl apply -f -
-          apiVersion: v1
-          kind: PersistentVolumeClaim
-          metadata: {name: infisical-pg, namespace: infisical}
-          spec: {accessModes: [ReadWriteOnce], storageClassName: longhorn, resources: {requests: {storage: 5Gi}}}
-          YAML
-          kubectl -n $NS scale deploy/infisical-postgres --replicas=1 2>&1 | tail -1
-          kubectl -n $NS rollout status deploy/infisical-postgres --timeout=260s 2>&1 | tail -1 || true
-          kubectl -n $NS scale deploy/infisical --replicas=1 2>&1 | tail -1
-          kubectl -n $NS rollout status deploy/infisical --timeout=360s 2>&1 | tail -1 || true
-          echo "LH:pods|$(kubectl -n $NS get pods --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}' | tr '\n' ' ')"
-          echo "LH:status|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python -c "import http.client as H;c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=12);c.request('GET','/api/status');r=c.getresponse();print(r.status,r.read()[:80])" 2>&1 | tr '\n' ' ')"
-          echo "LH:err|$(kubectl -n $NS logs deploy/infisical --tail=200 2>&1 | grep -iE 'error|failed|refused|ENCRYPTION|migration' | tail -5 | tr '\n' ';' | cut -c1-600)"
+          set +e
+          POD="kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python -c"
+          python3 - <<'PY' > /tmp/signup_probe.py
+          import http.client as H, json
+          def call(method,path,body=None,token=None):
+              c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=25)
+              h={'Content-Type':'application/json'}
+              if token: h['Authorization']='Bearer '+token
+              c.request(method,path,body=json.dumps(body).encode() if body else None,headers=h)
+              r=c.getresponse(); return r.status, r.read().decode()
+          email='admin@talos.local'; pw='Admin#Passw0rd2026'
+          st,b=call('POST','/api/v1/auth/signup',{'email':email,'password':pw,'firstName':'admin','lastName':'ops','organizationName':'xieyucheng'})
+          print('SIGNUP',st,b[:300])
+          st,b=call('POST','/api/v1/auth/login',{'email':email,'password':pw})
+          print('LOGIN',st,b[:200])
+          tok=None
+          try: tok=json.loads(b).get('token')
+          except Exception: pass
+          if tok:
+              st,b=call('GET','/api/v2/organizations',token=tok); print('ORGS',st,b[:200])
+          PY
+          B64=$(base64 -w0 /tmp/signup_probe.py)
+          echo "LH:signup|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c "echo $B64 | base64 -d | python3 -" 2>&1 | tr '\n' ';' | cut -c1-1200)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
