@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opencode-cloudflared
+  namespace: gateway
+  labels: {app: opencode-cloudflared}
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app: opencode-cloudflared}
+  template:
+    metadata:
+      labels: {app: opencode-cloudflared}
+    spec:
+      imagePullSecrets: [{name: swr-pull}]
+      nodeSelector: {kubernetes.io/arch: amd64}
+      containers:
+      - name: cloudflared
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/cloudflared@sha256:c3f24df7c5e68c1467afc5486c155689f247eb02246b3a124fc5f42458728672
+        args: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
+        env:
+        - name: TUNNEL_TOKEN
+          valueFrom:
+            secretKeyRef: {name: opencode-tunnel, key: token}
+        - {name: TUNNEL_TRANSPORT_PROTOCOL, value: http2}
+        - {name: TUNNEL_METRICS, value: "0.0.0.0:2000"}
+        - {name: NO_AUTOUPDATE, value: "true"}
+        - {name: HOME, value: /tmp}
+        volumeMounts:
+        - {name: tmp, mountPath: /tmp}
+        ports:
+        - {name: metrics, containerPort: 2000}
+        resources:
+          requests: {cpu: 20m, memory: 64Mi}
+          limits: {cpu: 200m, memory: 256Mi}
+        readinessProbe:
+          httpGet: {path: /ready, port: 2000}
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          failureThreshold: 6
+      volumes:
+      - {name: tmp, emptyDir: {}}
