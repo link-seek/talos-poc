@@ -74,14 +74,15 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'btmsg') }}
+        if: ${{ contains(inputs.stage, 'bterr') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "LH:msg|$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.conditions[0].message}' 2>&1)"
-          echo "LH:logs|$(kubectl -n longhorn-system logs -l app=longhorn-manager --tail=120 2>&1 | grep -iE 'backup|s3|credential|denied|system-backup|error' | tail -6 | tr '\n' '\n' | cut -c1-1500)"
+          L="$(kubectl -n longhorn-system logs -l app=longhorn-manager --tail=400 2>&1)"
+          echo "LH:kw|$(echo "$L" | grep -iE 'signature|301|403|AccessDenied|InvalidAccess|moved|redirect|no such host|refused|timeout|x509|certificate|endpoint|region|RequestError|dial tcp' | tail -8 | tr '\n' ';' | cut -c1-1500)"
+          echo "LH:s3line|$(echo "$L" | grep -i 'Failed to list s3' | tail -2 | tr '\n' ';' | cut -c1-1500)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
