@@ -1,0 +1,293 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opencode-team
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opencode-xieyucheng
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opencode-yingxin
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opencode-data
+  namespace: opencode-team
+spec:
+  storageClassName: longhorn
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opencode-work
+  namespace: opencode-team
+spec:
+  storageClassName: longhorn
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+data:
+  entrypoint.sh: "#!/bin/sh\nset -eu\n# \u53EA\u8BFB\u6839\u6587\u4EF6\u7CFB\u7EDF\
+    \uFF08securityContext.readOnlyRootFilesystem=true\uFF09\uFF1A\n# /root \u7531\u53EF\
+    \u5199 emptyDir \u627F\u63A5\uFF08initContainer \u5DF2\u628A\u955C\u50CF\u5185\
+    \ /root/. \u62F7\u5165\uFF09\uFF0C\u7CFB\u7EDF\u76EE\u5F55\u53EA\u8BFB\uFF1B\n\
+    # /workspace\u3001/root/.local/share/opencode\uFF08\u6570\u636E\u5377\uFF09\u3001\
+    /tmp \u53EF\u5199\u3002\nexport TMPDIR=/tmp\n: \"${HOME:=/root}\"; export HOME\n\
+    if [ \"${PIPELINE_MANAGED:-}\" != \"true\" ]; then\n  echo 'FATAL: .env not pipeline-managed\
+    \ (PIPELINE_MANAGED!=true). Refusing to start.' >&2\n  exit 1\nfi\nif [ ! -d /workspace/.git\
+    \ ]; then\n  git init -b main /workspace >/dev/null 2>&1\n  git -C /workspace\
+    \ config user.name opencode-team\n  git -C /workspace config user.email opencode-team@local\n\
+    \  git -C /workspace commit --allow-empty -m init >/dev/null 2>&1\nfi\n# \u7EC4\
+    \u7EC7\u8BB0\u5FC6 trial\uFF1Acognee \u96C6\u4E2D\u5F0F\uFF08ClusterIP \u96C6\u7FA4\
+    \u5185\u76F4\u8FBE\uFF0C\u65E0\u9274\u6743\uFF1B\u9694\u79BB\u9760 dataset \u7EA6\
+    \u5B9A\uFF09\u3002\n# team \u53EA\u7528 trial-team\uFF08\u79C1\u5E93\uFF09+ org-settled\uFF08\
+    \u5171\u4EAB\uFF09\uFF0C\u4E0D\u7528 trial-yingxin\u3002\n# \u6CE8\u610F\uFF1A\
+    opencode.json \u7531 opencode.jsonc \u843D\u76D8\uFF0C\u542B // \u5168\u884C\u6CE8\
+    \u91CA\uFF1Bjson.load \u76F4\u63A5\u8BFB\u4F1A\u70B8\uFF0C\n# \u5FC5\u987B\u5148\
+    \u5265\u6CE8\u91CA\u518D\u89E3\u6790\uFF0C\u5426\u5219 except \u5206\u652F d={}\
+    \ \u4F1A\u62B9\u6389\u6574\u4EFD\u914D\u7F6E\uFF08\u767D\u540D\u5355/\u6A21\u578B\
+    \u5168\u4E22\u5B9E\u9524\uFF09\u3002\npython3 - <<'PY' 2>/dev/null || true\nimport\
+    \ json, re\np='/root/.config/opencode/opencode.json'\nraw=open(p).read() if __import__('os').path.exists(p)\
+    \ else '{}'\nraw=re.sub(r'^[ \\t]*//.*$', '', raw, flags=re.M)\ntry:\n    d=json.loads(raw)\n\
+    except Exception:\n    d={}\nm=d.setdefault('mcp',{}).setdefault('servers',{});\n\
+    cog={\"type\":\"remote\",\"url\":\"http://cognee.cognee-trial.svc.cluster.local:8000/mcp\"\
+    ,\"oauth\":False,\"timeout\":{\"startup\":45000,\"catalog\":60000,\"execution\"\
+    :600000}}\nif m.get('cognee')!=cog:\n    m['cognee']=cog\n    json.dump(d,open(p,'w'),indent=2)\n\
+    \    print('cognee-mcp-injected')\nPY\n# obsutil \u914D\u7F6E\uFF1Aenv \u5168\u91CF\
+    \uFF08OBS_AK/OBS_SK \u5FC5\u586B\uFF0COBS_ENDPOINT \u7F3A\u7701\u534E\u5317\u4E5D\
+    \uFF1B\u5BC6\u94A5\u4E0D\u8FDB\u955C\u50CF\uFF09\u3002\nif [ -n \"${OBS_AK:-}\"\
+    \ ] && [ -n \"${OBS_SK:-}\" ]; then\n  printf 'endpoint=%s\\nak=%s\\nsk=%s\\ntoken=\\\
+    n' \"${OBS_ENDPOINT:-https://obs.cn-north-9.myhuaweicloud.com}\" \"$OBS_AK\" \"\
+    $OBS_SK\" > /root/.obsutilconfig\n  chmod 600 /root/.obsutilconfig\nfi\n# ----\
+    \ SSH server\uFF08root + \u5BC6\u7801 = $OPENCODE_SERVER_PASSWORD\uFF1B\u7AEF\u53E3\
+    \ 2222\uFF09----\nif [ \"${OPENCODE_SSH_ENABLE:-true}\" = \"true\" ] && command\
+    \ -v sshd >/dev/null 2>&1; then\n  mkdir -p /run/sshd /root/.ssh/sshd\n  [ -f\
+    \ /root/.ssh/sshd/ssh_host_ed25519_key ] || ssh-keygen -t ed25519 -f /root/.ssh/sshd/ssh_host_ed25519_key\
+    \ -N '' -q\n  if [ -n \"${OPENCODE_SERVER_PASSWORD:-}\" ]; then echo \"root:${OPENCODE_SERVER_PASSWORD}\"\
+    \ | chpasswd || echo \"WARN: set root pw failed\" >&2; fi\n  printf '%s\\n' 'Port\
+    \ 2222' 'ListenAddress 0.0.0.0' 'HostKey /root/.ssh/sshd/ssh_host_ed25519_key'\
+    \ 'PermitRootLogin yes' 'PasswordAuthentication yes' 'KbdInteractiveAuthentication\
+    \ no' 'UsePAM no' 'PidFile /tmp/sshd.pid' > /root/.ssh/sshd/sshd_config\n  /usr/sbin/sshd\
+    \ -f /root/.ssh/sshd/sshd_config 2>/dev/null || echo 'WARN: sshd start failed'\
+    \ >&2\nfi\n# ---- V100 \u514D\u5BC6\uFF08\u79C1\u94A5 base64 \u7531 env V100_SSH_KEY\
+    \ \u6CE8\u5165\uFF1B\u5BBF\u4E3B\u673A authorized_keys \u5DF2\u94FA\uFF09----\n\
+    if [ -n \"${V100_SSH_KEY:-}\" ]; then\n  mkdir -p /root/.ssh && chmod 700 /root/.ssh\n\
+    \  echo \"${V100_SSH_KEY}\" | base64 -d > /root/.ssh/id_v100 2>/dev/null && chmod\
+    \ 600 /root/.ssh/id_v100\n  printf '%s\\n' 'Host v100-0001' '  HostName 1.94.192.234'\
+    \ '  User runner' '  IdentityFile ~/.ssh/id_v100' '  StrictHostKeyChecking no'\
+    \ '  UserKnownHostsFile /dev/null' 'Host v100-0002' '  HostName 114.116.228.0'\
+    \ '  User runner' '  IdentityFile ~/.ssh/id_v100' '  StrictHostKeyChecking no'\
+    \ '  UserKnownHostsFile /dev/null' >> /root/.ssh/config\n  chmod 600 /root/.ssh/config\n\
+    fi\nexec opencode \"$@\"\n"
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/instance: opencode-team-opencode-team
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: opencode
+    helm.sh/chart: opencode-0.2.4_991095ef5620
+    helm.toolkit.fluxcd.io/name: opencode-team
+    helm.toolkit.fluxcd.io/namespace: flux-system
+  name: opencode-entrypoint
+  namespace: opencode-team
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opencode
+  namespace: opencode-team
+spec:
+  type: ClusterIP
+  selector:
+    app: opencode-team
+  ports:
+  - name: http
+    port: 4097
+    targetPort: 4097
+    protocol: TCP
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opencode-data
+  namespace: opencode-xieyucheng
+spec:
+  storageClassName: longhorn
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opencode-work
+  namespace: opencode-xieyucheng
+spec:
+  storageClassName: longhorn
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+data:
+  entrypoint.sh: "#!/bin/sh\nset -eu\nif [ \"${PIPELINE_MANAGED:-}\" != \"true\" ];\
+    \ then\n  echo 'FATAL: .env not pipeline-managed (PIPELINE_MANAGED!=true). Refusing\
+    \ to start.' >&2\n  exit 1\nfi\nyes | hcloud configure set --cli-access-key=\"\
+    ${HCLOUD_AK}\" --cli-secret-key=\"${HCLOUD_SK}\" --cli-region=cn-north-4 >/dev/null\
+    \ 2>&1 || true\nsed -i 's/\"agreePrivacy\": \"false\"/\"agreePrivacy\": \"true\"\
+    /' /root/.hcloud/config.json 2>/dev/null || true\n# \u53BB\u5BB9\u5668 TS \u8EAB\
+    \u4EFD\uFF1A\u5165\u7F51\u8D70 operator \u4EE3\u7406\uFF0C\u6B64\u5904\u4E0D\u518D\
+    \u8D77 tailscaled\u3002\nif [ ! -d /workspace/.git ]; then\n  git init -b main\
+    \ /workspace >/dev/null 2>&1\n  git -C /workspace config user.name opencode-prod\n\
+    \  git -C /workspace config user.email opencode-prod@local\n  git -C /workspace\
+    \ commit --allow-empty -m init >/dev/null 2>&1\nfi\n# ---- SSH server\uFF08root\
+    \ + \u5BC6\u7801 = $OPENCODE_SERVER_PASSWORD\uFF1B\u7AEF\u53E3 2222\uFF09----\n\
+    if [ \"${OPENCODE_SSH_ENABLE:-true}\" = \"true\" ] && command -v sshd >/dev/null\
+    \ 2>&1; then\n  mkdir -p /run/sshd /root/.ssh/sshd\n  [ -f /root/.ssh/sshd/ssh_host_ed25519_key\
+    \ ] || ssh-keygen -t ed25519 -f /root/.ssh/sshd/ssh_host_ed25519_key -N '' -q\n\
+    \  if [ -n \"${OPENCODE_SERVER_PASSWORD:-}\" ]; then echo \"root:${OPENCODE_SERVER_PASSWORD}\"\
+    \ | chpasswd || echo \"WARN: set root pw failed\" >&2; fi\n  printf '%s\\n' 'Port\
+    \ 2222' 'ListenAddress 0.0.0.0' 'HostKey /root/.ssh/sshd/ssh_host_ed25519_key'\
+    \ 'PermitRootLogin yes' 'PasswordAuthentication yes' 'KbdInteractiveAuthentication\
+    \ no' 'UsePAM no' 'PidFile /tmp/sshd.pid' > /root/.ssh/sshd/sshd_config\n  /usr/sbin/sshd\
+    \ -f /root/.ssh/sshd/sshd_config 2>/dev/null || echo 'WARN: sshd start failed'\
+    \ >&2\nfi\n# ---- V100 \u514D\u5BC6\uFF08\u79C1\u94A5 base64 \u7531 env V100_SSH_KEY\
+    \ \u6CE8\u5165\uFF1B\u5BBF\u4E3B\u673A authorized_keys \u5DF2\u94FA\uFF09----\n\
+    if [ -n \"${V100_SSH_KEY:-}\" ]; then\n  mkdir -p /root/.ssh && chmod 700 /root/.ssh\n\
+    \  echo \"${V100_SSH_KEY}\" | base64 -d > /root/.ssh/id_v100 2>/dev/null && chmod\
+    \ 600 /root/.ssh/id_v100\n  printf '%s\\n' 'Host v100-0001' '  HostName 1.94.192.234'\
+    \ '  User runner' '  IdentityFile ~/.ssh/id_v100' '  StrictHostKeyChecking no'\
+    \ '  UserKnownHostsFile /dev/null' 'Host v100-0002' '  HostName 114.116.228.0'\
+    \ '  User runner' '  IdentityFile ~/.ssh/id_v100' '  StrictHostKeyChecking no'\
+    \ '  UserKnownHostsFile /dev/null' >> /root/.ssh/config\n  chmod 600 /root/.ssh/config\n\
+    fi\nexec opencode \"$@\"\n"
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/instance: opencode-xieyucheng-opencode-xieyucheng
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: opencode
+    helm.sh/chart: opencode-0.2.4_991095ef5620
+    helm.toolkit.fluxcd.io/name: opencode-xieyucheng
+    helm.toolkit.fluxcd.io/namespace: flux-system
+  name: opencode-entrypoint
+  namespace: opencode-xieyucheng
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opencode
+  namespace: opencode-xieyucheng
+spec:
+  type: ClusterIP
+  selector:
+    app: opencode
+  ports:
+  - name: http
+    port: 4097
+    targetPort: 4097
+    protocol: TCP
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opencode-data
+  namespace: opencode-yingxin
+spec:
+  storageClassName: longhorn
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: opencode-work
+  namespace: opencode-yingxin
+spec:
+  storageClassName: longhorn
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+data:
+  entrypoint.sh: "#!/bin/sh\nset -eu\nif [ \"${PIPELINE_MANAGED:-}\" != \"true\" ];\
+    \ then\n  echo 'FATAL: .env not pipeline-managed (PIPELINE_MANAGED!=true). Refusing\
+    \ to start.' >&2\n  exit 1\nfi\nyes | hcloud configure set --cli-access-key=\"\
+    ${HCLOUD_AK}\" --cli-secret-key=\"${HCLOUD_SK}\" --cli-region=cn-north-4 >/dev/null\
+    \ 2>&1 || true\nsed -i 's/\"agreePrivacy\": \"false\"/\"agreePrivacy\": \"true\"\
+    /' /root/.hcloud/config.json 2>/dev/null || true\n# \u53BB\u5BB9\u5668 TS \u8EAB\
+    \u4EFD\uFF1A\u5165\u7F51\u8D70 operator \u4EE3\u7406\uFF0C\u6B64\u5904\u4E0D\u518D\
+    \u8D77 tailscaled\u3002\nif [ ! -d /workspace/.git ]; then\n  git init -b main\
+    \ /workspace >/dev/null 2>&1\n  git -C /workspace config user.name opencode-prod\n\
+    \  git -C /workspace config user.email opencode-prod@local\n  git -C /workspace\
+    \ commit --allow-empty -m init >/dev/null 2>&1\nfi\n# ---- SSH server\uFF08root\
+    \ + \u5BC6\u7801 = $OPENCODE_SERVER_PASSWORD\uFF1B\u7AEF\u53E3 2222\uFF09----\n\
+    if [ \"${OPENCODE_SSH_ENABLE:-true}\" = \"true\" ] && command -v sshd >/dev/null\
+    \ 2>&1; then\n  mkdir -p /run/sshd /root/.ssh/sshd\n  [ -f /root/.ssh/sshd/ssh_host_ed25519_key\
+    \ ] || ssh-keygen -t ed25519 -f /root/.ssh/sshd/ssh_host_ed25519_key -N '' -q\n\
+    \  if [ -n \"${OPENCODE_SERVER_PASSWORD:-}\" ]; then echo \"root:${OPENCODE_SERVER_PASSWORD}\"\
+    \ | chpasswd || echo \"WARN: set root pw failed\" >&2; fi\n  printf '%s\\n' 'Port\
+    \ 2222' 'ListenAddress 0.0.0.0' 'HostKey /root/.ssh/sshd/ssh_host_ed25519_key'\
+    \ 'PermitRootLogin yes' 'PasswordAuthentication yes' 'KbdInteractiveAuthentication\
+    \ no' 'UsePAM no' 'PidFile /tmp/sshd.pid' > /root/.ssh/sshd/sshd_config\n  /usr/sbin/sshd\
+    \ -f /root/.ssh/sshd/sshd_config 2>/dev/null || echo 'WARN: sshd start failed'\
+    \ >&2\nfi\n# ---- V100 \u514D\u5BC6\uFF08\u79C1\u94A5 base64 \u7531 env V100_SSH_KEY\
+    \ \u6CE8\u5165\uFF1B\u5BBF\u4E3B\u673A authorized_keys \u5DF2\u94FA\uFF09----\n\
+    if [ -n \"${V100_SSH_KEY:-}\" ]; then\n  mkdir -p /root/.ssh && chmod 700 /root/.ssh\n\
+    \  echo \"${V100_SSH_KEY}\" | base64 -d > /root/.ssh/id_v100 2>/dev/null && chmod\
+    \ 600 /root/.ssh/id_v100\n  printf '%s\\n' 'Host v100-0001' '  HostName 1.94.192.234'\
+    \ '  User runner' '  IdentityFile ~/.ssh/id_v100' '  StrictHostKeyChecking no'\
+    \ '  UserKnownHostsFile /dev/null' 'Host v100-0002' '  HostName 114.116.228.0'\
+    \ '  User runner' '  IdentityFile ~/.ssh/id_v100' '  StrictHostKeyChecking no'\
+    \ '  UserKnownHostsFile /dev/null' >> /root/.ssh/config\n  chmod 600 /root/.ssh/config\n\
+    fi\nexec opencode \"$@\"\n"
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/instance: opencode-yingxin-opencode-yingxin
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: opencode
+    helm.sh/chart: opencode-0.2.4_991095ef5620
+    helm.toolkit.fluxcd.io/name: opencode-yingxin
+    helm.toolkit.fluxcd.io/namespace: flux-system
+  name: opencode-entrypoint
+  namespace: opencode-yingxin
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opencode
+  namespace: opencode-yingxin
+spec:
+  type: ClusterIP
+  selector:
+    app: opencode
+  ports:
+  - name: http
+    port: 4097
+    targetPort: 4097
+    protocol: TCP
