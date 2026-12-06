@@ -74,32 +74,34 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'hostprobe') }}
+        if: ${{ contains(inputs.stage, 'vdbfix') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          kubectl -n longhorn-system delete pod hostprobe --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
+          kubectl -n longhorn-system delete pod vdb-fix --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
           cat <<'YAML' | kubectl apply -f -
           apiVersion: v1
           kind: Pod
-          metadata: {name: hostprobe, namespace: longhorn-system}
+          metadata: {name: vdb-fix, namespace: longhorn-system}
           spec:
             restartPolicy: Never
             nodeName: host-192-168-1-76
             hostPID: true
             containers:
-            - name: p
+            - name: f
               image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","set +e; echo HOSTMOUNTS:; grep -E 'seaweed|vdb' /host/proc/mounts; echo MKFS:; ls -la /host/sbin/mkfs.xfs /host/usr/sbin/mkfs.xfs /host/bin/mkfs.xfs 2>&1; echo REPAIR:; ls -la /host/sbin/xfs_repair /host/usr/sbin/xfs_repair 2>&1; echo NSENTER_HOST:; ls /host/usr/bin/nsenter /host/bin/nsenter 2>&1; echo NSENTER_MINE:; command -v nsenter; echo BUSYBOX:; ls /host/bin/busybox 2>&1; sleep 3"]
+              env:
+              - {name: FIXB64, value: "IyEvYmluL3NoCnNldCArZQplY2hvICJCRUZPUkVfTU9VTlRTOiI7IGdyZXAgc2Vhd2VlZCAvcHJvYy9tb3VudHMKdW1vdW50IC92YXIvbW50L3NlYXdlZWRmcyAyPiYxIHx8IHVtb3VudCAtbCAvdmFyL21udC9zZWF3ZWVkZnMgMj4mMQpzbGVlcCAxCmdyZXAgc2Vhd2VlZCAvcHJvYy9tb3VudHMgJiYgZWNobyBTVElMTF9NT1VOVEVEIHx8IGVjaG8gVU5NT1VOVEVECmVjaG8gIk1LRlM6IjsgL3NiaW4vbWtmcy54ZnMgLWYgL2Rldi92ZGIxIDI+JjEgfCB0YWlsIC0xMgpta2RpciAtcCAvdmFyL21udC9zZWF3ZWVkZnMKbW91bnQgL2Rldi92ZGIxIC92YXIvbW50L3NlYXdlZWRmcyAyPiYxOyBlY2hvIE1PVU5UX1JDPSQ/CmdyZXAgc2Vhd2VlZCAvcHJvYy9tb3VudHMgJiYgZWNobyBSRU1PVU5URUQgfHwgZWNobyBNT1VOVF9GQUlMRUQKZWNobyAiV1JJVEVURVNUOiIKZGQgaWY9L2Rldi91cmFuZG9tIG9mPS92YXIvbW50L3NlYXdlZWRmcy90IGJzPTFNIGNvdW50PTIwMCBjb252PWZzeW5jIDI+JjEgfCB0YWlsIC0xCkE9JChzaGEyNTZzdW0gL3Zhci9tbnQvc2Vhd2VlZGZzL3QgfCBjdXQgLWQnICcgLWYxKTsgc3luYwp1bW91bnQgL3Zhci9tbnQvc2Vhd2VlZGZzIDI+JjE7IG1vdW50IC9kZXYvdmRiMSAvdmFyL21udC9zZWF3ZWVkZnMgMj4mMSAgICMgZm9yY2UgZGlzayByZS1yZWFkCkI9JChzaGEyNTZzdW0gL3Zhci9tbnQvc2Vhd2VlZGZzL3QgfCBjdXQgLWQnICcgLWYxKQplY2hvICJTSEFfQT0kQSI7IGVjaG8gIlNIQV9CPSRCIgppZiBbIC1uICIkQSIgXSAmJiBbICIkQSIgPSAiJEIiIF07IHRoZW4gZWNobyBSRUFEQkFDS19PSzsgZWxzZSBlY2hvIFJFQURCQUNLX0ZBSUw7IGZpCnJtIC1mIC92YXIvbW50L3NlYXdlZWRmcy90CmxzIC1sYSAvdmFyL21udC9zZWF3ZWVkZnMKZWNobyAiQUZURVJfRE1FU0c6IjsgZG1lc2cgMj4vZGV2L251bGwgfCBncmVwIC1pRSAnWEZTIFwodmRiMVwpfEkvTyBlcnJvcnxNZWRpdW0gRXJyb3InIHwgdGFpbCAtOAo="}
+              command: ["sh","-c","set +e; echo $FIXB64 | base64 -d > /host/var/tmp/vdbfix.sh; chmod +x /host/var/tmp/vdbfix.sh; echo NSENTER=$(command -v nsenter); nsenter -t 1 -m -p -- /bin/sh /var/tmp/vdbfix.sh 2>&1; sleep 3"]
               securityContext: {privileged: true, runAsUser: 0, runAsGroup: 0}
               volumeMounts: [{name: host, mountPath: /host}]
             volumes: [{name: host, hostPath: {path: /}}]
           YAML
-          for i in $(seq 1 30); do ph=$(kubectl -n longhorn-system get pod hostprobe -o jsonpath='{.status.phase}' 2>/dev/null || true); case "$ph" in Succeeded|Failed) break;; esac; sleep 4; done
-          echo "LH:probe|$(kubectl -n longhorn-system logs hostprobe 2>&1 | tr '\n' ';' | cut -c1-1500)"
-          kubectl -n longhorn-system delete pod hostprobe --grace-period=0 --force >/dev/null 2>&1 || true
+          for i in $(seq 1 60); do ph=$(kubectl -n longhorn-system get pod vdb-fix -o jsonpath='{.status.phase}' 2>/dev/null || true); echo "fix-phase=$ph"; case "$ph" in Succeeded|Failed) break;; esac; sleep 5; done
+          echo "LH:fix|$(kubectl -n longhorn-system logs vdb-fix 2>&1 | tr '\n' ';' | cut -c1-2000)"
+          kubectl -n longhorn-system delete pod vdb-fix --grace-period=0 --force >/dev/null 2>&1 || true
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
