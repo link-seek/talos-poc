@@ -1,0 +1,621 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext
+    app.kubernetes.io/version: v15.94.1
+  name: erpnext-gunicorn
+  namespace: erpnext
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: erpnext-gunicorn
+      app.kubernetes.io/name: erpnext-gunicorn
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: erpnext-gunicorn
+        app.kubernetes.io/instance: erpnext-gunicorn
+        app.kubernetes.io/name: erpnext-gunicorn
+    spec:
+      containers:
+      - image: swr.cn-north-9.myhuaweicloud.com/link-seek/erpnext@sha256:7e497eff17c26f9002c701dab9063ad88bc0e0e79644b41cad4778e282d8e594
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 8000
+          timeoutSeconds: 1
+        name: gunicorn
+        ports:
+        - containerPort: 8000
+          name: http
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 8000
+          timeoutSeconds: 1
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        securityContext:
+          capabilities:
+            add:
+            - CAP_CHOWN
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /home/frappe/frappe-bench/sites
+          name: sites-dir
+        - mountPath: /home/frappe/frappe-bench/logs
+          name: logs
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      restartPolicy: Always
+      securityContext:
+        supplementalGroups:
+        - 1000
+      serviceAccount: erpnext
+      serviceAccountName: erpnext
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: sites-dir
+        persistentVolumeClaim:
+          claimName: erpnext
+      - emptyDir: {}
+        name: logs
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext
+    app.kubernetes.io/version: v15.94.1
+  name: erpnext-nginx
+  namespace: erpnext
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: erpnext-nginx
+      app.kubernetes.io/name: erpnext-nginx
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: erpnext-nginx
+        app.kubernetes.io/instance: erpnext-nginx
+        app.kubernetes.io/name: erpnext-nginx
+    spec:
+      containers:
+      - args:
+        - nginx-entrypoint.sh
+        env:
+        - name: BACKEND
+          value: erpnext-gunicorn:8000
+        - name: SOCKETIO
+          value: erpnext-socketio:9000
+        - name: UPSTREAM_REAL_IP_ADDRESS
+          value: 127.0.0.1
+        - name: UPSTREAM_REAL_IP_RECURSIVE
+          value: 'off'
+        - name: UPSTREAM_REAL_IP_HEADER
+          value: X-Forwarded-For
+        - name: FRAPPE_SITE_NAME_HEADER
+          value: $host
+        - name: PROXY_READ_TIMEOUT
+          value: '120'
+        - name: CLIENT_MAX_BODY_SIZE
+          value: 50m
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/erpnext@sha256:7e497eff17c26f9002c701dab9063ad88bc0e0e79644b41cad4778e282d8e594
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 8080
+          timeoutSeconds: 1
+        name: nginx
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 8080
+          timeoutSeconds: 1
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        securityContext:
+          capabilities:
+            add:
+            - CAP_CHOWN
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /home/frappe/frappe-bench/sites
+          name: sites-dir
+        - mountPath: /home/frappe/frappe-bench/logs
+          name: logs
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      restartPolicy: Always
+      securityContext:
+        supplementalGroups:
+        - 1000
+      serviceAccount: erpnext
+      serviceAccountName: erpnext
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: sites-dir
+        persistentVolumeClaim:
+          claimName: erpnext
+      - emptyDir: {}
+        name: logs
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext
+    app.kubernetes.io/version: v15.94.1
+  name: erpnext-scheduler
+  namespace: erpnext
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: erpnext-scheduler
+      app.kubernetes.io/name: erpnext-scheduler
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: erpnext-scheduler
+        app.kubernetes.io/instance: erpnext-scheduler
+        app.kubernetes.io/name: erpnext-scheduler
+    spec:
+      containers:
+      - args:
+        - bench
+        - schedule
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/erpnext@sha256:7e497eff17c26f9002c701dab9063ad88bc0e0e79644b41cad4778e282d8e594
+        imagePullPolicy: IfNotPresent
+        name: scheduler
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        securityContext:
+          capabilities:
+            add:
+            - CAP_CHOWN
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /home/frappe/frappe-bench/sites
+          name: sites-dir
+        - mountPath: /home/frappe/frappe-bench/logs
+          name: logs
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      restartPolicy: Always
+      securityContext:
+        supplementalGroups:
+        - 1000
+      serviceAccount: erpnext
+      serviceAccountName: erpnext
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: sites-dir
+        persistentVolumeClaim:
+          claimName: erpnext
+      - emptyDir: {}
+        name: logs
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext
+    app.kubernetes.io/version: v15.94.1
+  name: erpnext-socketio
+  namespace: erpnext
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: erpnext-socketio
+      app.kubernetes.io/name: erpnext-socketio
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: erpnext-socketio
+        app.kubernetes.io/instance: erpnext-socketio
+        app.kubernetes.io/name: erpnext-socketio
+    spec:
+      containers:
+      - args:
+        - node
+        - /home/frappe/frappe-bench/apps/frappe/socketio.js
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/erpnext@sha256:7e497eff17c26f9002c701dab9063ad88bc0e0e79644b41cad4778e282d8e594
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 9000
+          timeoutSeconds: 1
+        name: socketio
+        ports:
+        - containerPort: 9000
+          name: http
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 9000
+          timeoutSeconds: 1
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        securityContext:
+          capabilities:
+            add:
+            - CAP_CHOWN
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /home/frappe/frappe-bench/sites
+          name: sites-dir
+        - mountPath: /home/frappe/frappe-bench/logs
+          name: logs
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      restartPolicy: Always
+      securityContext:
+        supplementalGroups:
+        - 1000
+      serviceAccount: erpnext
+      serviceAccountName: erpnext
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: sites-dir
+        persistentVolumeClaim:
+          claimName: erpnext
+      - emptyDir: {}
+        name: logs
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext
+    app.kubernetes.io/version: v15.94.1
+  name: erpnext-worker-default
+  namespace: erpnext
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: erpnext-worker-default
+      app.kubernetes.io/name: erpnext-worker-default
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: erpnext-worker-default
+        app.kubernetes.io/instance: erpnext-worker-default
+        app.kubernetes.io/name: erpnext-worker-default
+    spec:
+      containers:
+      - args:
+        - bench
+        - worker
+        - --queue
+        - default
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/erpnext@sha256:7e497eff17c26f9002c701dab9063ad88bc0e0e79644b41cad4778e282d8e594
+        imagePullPolicy: IfNotPresent
+        name: worker-default
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        securityContext:
+          capabilities:
+            add:
+            - CAP_CHOWN
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /home/frappe/frappe-bench/sites
+          name: sites-dir
+        - mountPath: /home/frappe/frappe-bench/logs
+          name: logs
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      restartPolicy: Always
+      securityContext:
+        supplementalGroups:
+        - 1000
+      serviceAccount: erpnext
+      serviceAccountName: erpnext
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: sites-dir
+        persistentVolumeClaim:
+          claimName: erpnext
+      - emptyDir: {}
+        name: logs
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext
+    app.kubernetes.io/version: v15.94.1
+  name: erpnext-worker-long
+  namespace: erpnext
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: erpnext-worker-long
+      app.kubernetes.io/name: erpnext-worker-long
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: erpnext-worker-long
+        app.kubernetes.io/instance: erpnext-worker-long
+        app.kubernetes.io/name: erpnext-worker-long
+    spec:
+      containers:
+      - args:
+        - bench
+        - worker
+        - --queue
+        - long,default,short
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/erpnext@sha256:7e497eff17c26f9002c701dab9063ad88bc0e0e79644b41cad4778e282d8e594
+        imagePullPolicy: IfNotPresent
+        name: worker-long
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        securityContext:
+          capabilities:
+            add:
+            - CAP_CHOWN
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /home/frappe/frappe-bench/sites
+          name: sites-dir
+        - mountPath: /home/frappe/frappe-bench/logs
+          name: logs
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      restartPolicy: Always
+      securityContext:
+        supplementalGroups:
+        - 1000
+      serviceAccount: erpnext
+      serviceAccountName: erpnext
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: sites-dir
+        persistentVolumeClaim:
+          claimName: erpnext
+      - emptyDir: {}
+        name: logs
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext
+    app.kubernetes.io/version: v15.94.1
+  name: erpnext-worker-short
+  namespace: erpnext
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: erpnext-worker-short
+      app.kubernetes.io/name: erpnext-worker-short
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: erpnext-worker-short
+        app.kubernetes.io/instance: erpnext-worker-short
+        app.kubernetes.io/name: erpnext-worker-short
+    spec:
+      containers:
+      - args:
+        - bench
+        - worker
+        - --queue
+        - short,default
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/erpnext@sha256:7e497eff17c26f9002c701dab9063ad88bc0e0e79644b41cad4778e282d8e594
+        imagePullPolicy: IfNotPresent
+        name: worker-short
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        securityContext:
+          capabilities:
+            add:
+            - CAP_CHOWN
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /home/frappe/frappe-bench/sites
+          name: sites-dir
+        - mountPath: /home/frappe/frappe-bench/logs
+          name: logs
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      restartPolicy: Always
+      securityContext:
+        supplementalGroups:
+        - 1000
+      serviceAccount: erpnext
+      serviceAccountName: erpnext
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: sites-dir
+        persistentVolumeClaim:
+          claimName: erpnext
+      - emptyDir: {}
+        name: logs
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext
+  name: erpnext
+  namespace: erpnext
+spec:
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+  - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+  - name: http
+    port: 8080
+    protocol: TCP
+    targetPort: http
+  selector:
+    app.kubernetes.io/instance: erpnext-nginx
+    app.kubernetes.io/name: erpnext-nginx
+  sessionAffinity: None
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext
+    app.kubernetes.io/version: v15.94.1
+  name: erpnext-gunicorn
+  namespace: erpnext
+spec:
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+  - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+  - name: http
+    port: 8000
+    protocol: TCP
+    targetPort: http
+  selector:
+    app.kubernetes.io/instance: erpnext-gunicorn
+    app.kubernetes.io/name: erpnext-gunicorn
+  sessionAffinity: None
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext
+    app.kubernetes.io/version: v15.94.1
+  name: erpnext-socketio
+  namespace: erpnext
+spec:
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+  - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+  - name: http
+    port: 9000
+    protocol: TCP
+    targetPort: http
+  selector:
+    app.kubernetes.io/instance: erpnext-socketio
+    app.kubernetes.io/name: erpnext-socketio
+  sessionAffinity: None
+  type: ClusterIP
