@@ -74,42 +74,13 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'recoverall') }}
+        if: ${{ contains(inputs.stage, 'recover_oc') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
           H=http://100.93.119.21
-          echo "=== scale down all consumers ==="
-          kubectl -n cognee-trial scale deploy/cognee --replicas=0 2>&1 | tail -1
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=0 2>&1 | tail -1; done
-          for ns in cognee-trial opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns wait --for=delete pod --all --timeout=150s 2>&1 | tail -1 || true; done
-          echo "=== restore cognee ==="
-          kubectl -n cognee-trial delete pod rs-cog --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
-          cat <<'YAML' | kubectl apply -f -
-          apiVersion: v1
-          kind: Pod
-          metadata: {name: rs-cog, namespace: cognee-trial}
-          spec:
-            restartPolicy: Never
-            nodeName: host-192-168-1-76
-            securityContext: {runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
-            containers:
-            - name: r
-              image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","sleep 600"]
-              volumeMounts: [{name: d, mountPath: /cognee-storage}]
-            volumes: [{name: d, persistentVolumeClaim: {claimName: cognee-data}}]
-          YAML
-          kubectl -n cognee-trial wait --for=condition=Ready pod/rs-cog --timeout=180s 2>&1 | tail -1
-          curl -fsS $H:8111/cognee-storage.tgz -o /tmp/c.tgz; ls -lh /tmp/c.tgz
-          kubectl -n cognee-trial exec rs-cog -- sh -c 'rm -rf /cognee-storage/* /cognee-storage/.[!.]* 2>/dev/null; echo cleaned'
-          kubectl -n cognee-trial cp /tmp/c.tgz cognee-trial/rs-cog:/tmp/c.tgz
-          kubectl -n cognee-trial exec rs-cog -- sh -c 'tar xzf /tmp/c.tgz -C /cognee-storage --strip-components=1 --no-same-owner -m && echo COG_OK'
-          echo "LH:cogrs|$(kubectl -n cognee-trial exec rs-cog -- sh -c 'du -sh /cognee-storage; ls /cognee-storage/system/databases|wc -l' 2>&1 | tr '\n' ';')"
-          kubectl -n cognee-trial delete pod rs-cog --grace-period=0 --force >/dev/null 2>&1 || true
-          echo "=== restore opencode per ns ==="
           for ns in opencode-team opencode-xieyucheng opencode-yingxin; do
             echo "--- $ns ---"
             kubectl -n $ns delete pod rs-oc --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
@@ -120,6 +91,7 @@ jobs:
           spec:
             restartPolicy: Never
             nodeName: host-192-168-1-76
+            securityContext: {runAsUser: 0, runAsGroup: 0}
             containers:
             - name: r
               image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
@@ -138,10 +110,10 @@ jobs:
             kubectl -n $ns cp /tmp/d.tgz $ns/rs-oc:/tmp/d.tgz
             kubectl -n $ns exec rs-oc -- sh -c 'tar xzf /tmp/w.tgz -C /work --strip-components=1 --no-same-owner -m && echo W_OK'
             kubectl -n $ns exec rs-oc -- sh -c 'tar xzf /tmp/d.tgz -C /data --strip-components=1 --no-same-owner -m && echo D_OK'
-            echo "LH:$ns|$(kubectl -n $ns exec rs-oc -- sh -c 'du -sh /work /data 2>/dev/null' 2>&1 | tr '\n' ';')"
+            echo "LH:rs:$ns|$(kubectl -n $ns exec rs-oc -- sh -c 'du -sh /work /data 2>/dev/null' 2>&1 | tr '\n' ';')"
             kubectl -n $ns delete pod rs-oc --grace-period=0 --force >/dev/null 2>&1 || true
           done
-          echo "=== scale up + verify ==="
+          echo "=== scale up all ==="
           kubectl -n cognee-trial scale deploy/cognee --replicas=1 2>&1 | tail -1
           for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=1 2>&1 | tail -1; done
           kubectl -n cognee-trial rollout status deploy/cognee --timeout=300s 2>&1 | tail -1 || true
@@ -149,6 +121,7 @@ jobs:
           echo "LH:pods|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)|cognee-' | grep -v browserless | awk '{print $1"/"$2"="$3}'|tr '\n' ' ')"
           echo "LH:cogdu|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage; ls /cognee-storage/system/databases|wc -l' 2>&1 | tr '\n' ';')"
           for ns in opencode-team opencode-xieyucheng opencode-yingxin; do echo "LH:$ns|$(kubectl -n $ns exec deploy/opencode -c opencode -- sh -c 'du -sh /workspace /root/.local/share/opencode 2>/dev/null' 2>&1 | tr '\n' ';')"; done
+          echo "LH:domains|$(for d in team-agent.xieyucheng.top opencode.xieyucheng.top opencode.yingxin.net.cn; do printf '%s=' $d; curl -s -o /dev/null -w '%{http_code} ' -m 20 https://$d/ 2>/dev/null; done)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
