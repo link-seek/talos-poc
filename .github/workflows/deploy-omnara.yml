@@ -74,17 +74,26 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'muse') }}
+        if: ${{ contains(inputs.stage, 'gw') }}
         env:
           YK: ${{ secrets.YINGXIN_KEY }}
         run: |
           set -euo pipefail
           echo "::add-mask::$YK"
-          kubectl -n gateway apply -f apps/storage/tokyo-gp.yaml 2>&1 | tail -2
-          kubectl -n gateway rollout status deploy/go-policy-tokyo --timeout=150s 2>&1 || true
-          echo "LH:pod|$(kubectl -n gateway get pod -l app=go-policy-tokyo -o wide --no-headers 2>&1)"
-          R=$(kubectl -n gateway exec deploy/litellm-prod -- env YK="$YK" python -c "import os,json,http.client as H; c=H.HTTPConnection('go-policy-tokyo',14002,timeout=60); b=json.dumps({'model':'muse-spark-1.3-contributor','messages':[{'role':'user','content':'say OK'}],'max_tokens':8}).encode(); c.request('POST','/v1/chat/completions',body=b,headers={'Authorization':'Bearer '+os.environ['YK'],'Content-Type':'application/json'}); r=c.getresponse(); print('MUSER',r.status,r.read()[:400])" 2>&1 | tr '\n' ';')
-          echo "LH:musereal|$R"
+          kubectl -n gateway apply -f apps/storage/gateway-tokyo.yaml 2>&1 | tail -8
+          kubectl -n gateway delete deploy go-policy-tokyo --ignore-not-found >/dev/null 2>&1 || true
+          for d in opencode-go-policy opendesign-go-policy; do kubectl -n gateway rollout status deploy/$d --timeout=220s 2>&1 || true; done
+          echo "LH:pod|$(kubectl -n gateway get pods -o wide --no-headers -l app=opencode-go-policy 2>&1);$(kubectl -n gateway get pods -o wide --no-headers -l app=opendesign-go-policy 2>&1)"
+          e1=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('opencode-go-policy',14002,timeout=20); c.request('GET','/health/liveliness'); r=c.getresponse(); print('HG',r.status)" 2>&1 | tr '\n' ';')
+          echo "LH:ghealth|$e1"
+          e2=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import os,http.client as H; c=H.HTTPConnection('opencode-go-policy',14002,timeout=30); c.request('GET','/v1/models',headers={'Authorization':'Bearer '+os.environ.get('OPENCODE_API_KEY','')}); r=c.getresponse(); print('MG',r.status,r.read()[:90])" 2>&1 | tr '\n' ';')
+          echo "LH:gmodels|$e2"
+          e3=$(kubectl -n gateway exec deploy/litellm-prod -- env YK="$YK" python -c "import os,json,http.client as H; c=H.HTTPConnection('opencode-go-policy',14002,timeout=60); b=json.dumps({'model':'muse-spark-1.3-contributor','messages':[{'role':'user','content':'say OK'}],'max_tokens':8}).encode(); c.request('POST','/v1/chat/completions',body=b,headers={'Authorization':'Bearer '+os.environ['YK'],'Content-Type':'application/json'}); r=c.getresponse(); print('XG',r.status,r.read()[:150])" 2>&1 | tr '\n' ';')
+          echo "LH:gmuse|$e3"
+          f1=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('opendesign-go-policy',14003,timeout=20); c.request('GET','/health/liveliness'); r=c.getresponse(); print('HO',r.status)" 2>&1 | tr '\n' ';')
+          echo "LH:odhealth|$f1"
+          f2=$(kubectl -n gateway exec deploy/litellm-prod -- env YK="$YK" python -c "import os,http.client as H; c=H.HTTPConnection('opendesign-go-policy',14003,timeout=30); c.request('GET','/v1/models',headers={'Authorization':'Bearer '+os.environ['YK']}); r=c.getresponse(); print('MO',r.status,r.read()[:90])" 2>&1 | tr '\n' ';')
+          echo "LH:odmodels|$f2"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
