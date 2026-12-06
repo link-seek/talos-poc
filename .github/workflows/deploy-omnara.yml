@@ -74,39 +74,53 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'cpmc2') }}
+        if: ${{ contains(inputs.stage, 'aligen') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
           CP=100.127.163.22
-          talosctl -n $CP get mc -o yaml > /tmp/cp.yaml 2>/dev/null || true
-          python3 - <<'PY'
-          import yaml
-          docs=[d for d in yaml.safe_load_all(open('/tmp/cp.yaml')) if d]
-          for idx,d in enumerate(docs):
-              md=d.get('metadata',{}) or {}
-              print(f"LH:doc{idx}|id={md.get('id')}|topkeys={list(d.keys())}")
-              s=d.get('spec')
-              print(f"LH:doc{idx}_spectype|{type(s).__name__}")
+          SID=9eb95ae7caf9e60fa49efe5080394e4bfbe49875f1fb79dbf3a0b1cbb9fec8d4
+          talosctl -n $CP get mc v1alpha1 -o yaml > /tmp/mc1.yaml 2>/dev/null || true
+          echo "LH:mc_bytes|$(wc -c </tmp/mc1.yaml)"
+          python3 - "$SID" <<'PY'
+          import sys,yaml,base64,gzip
+          SID=sys.argv[1]
+          docs=[x for x in yaml.safe_load_all(open('/tmp/mc1.yaml')) if x]
+          mc=None
+          for x in docs:
+              s=x.get('spec')
               if isinstance(s,str):
-                  try: s=yaml.safe_load(s)
-                  except Exception: pass
-              if isinstance(s,dict):
-                  m=s.get('machine',{}) or {}; c=s.get('cluster',{}) or {}
-                  if m or c:
-                      print(f"LH:doc{idx}_machinekeys|{list(m.keys())}")
-                      print(f"LH:doc{idx}_clusterkeys|{list(c.keys())}")
-                      print(f"LH:doc{idx}_type|{m.get('type')}")
-                      print(f"LH:doc{idx}_install|disk={ (m.get('install') or {}).get('disk') }")
-                      print(f"LH:doc{idx}_hostname|{(m.get('network') or {}).get('hostname')}")
-                      print(f"LH:doc{idx}_nodeip|{(m.get('kubelet') or {}).get('nodeIP')}")
-                      print(f"LH:doc{idx}_cp|{(c.get('controlPlane') or {}).get('endpoint')}")
-                      print(f"LH:doc{idx}_features|{list((m.get('features') or {}).keys())}")
-              else:
-                  print(f"LH:doc{idx}_keys|{list(s.keys()) if isinstance(s,dict) else 'n/a'}")
+                  try: m=yaml.safe_load(s)
+                  except Exception: continue
+                  if isinstance(m,dict) and 'machine' in m: mc=m; break
+          if not mc:
+              print('LH:ERR|no machine doc'); sys.exit(1)
+          machine=mc['machine']; cluster=mc.get('cluster',{}) or {}
+          machine['type']='worker'
+          machine.setdefault('network',{})['hostname']='talos-ali-sz'
+          inst=machine.setdefault('install',{})
+          inst['disk']='/dev/vda'
+          inst['image']=f'factory.talos.dev/installer/{SID}:v1.14.7'
+          inst['wipe']=False
+          machine.setdefault('kubelet',{})['nodeIP']={'validSubnets':['172.30.176.0/20']}
+          cluster.pop('etcd',None)
+          out={'version':'v1alpha1','machine':machine,'cluster':cluster}
+          open('/tmp/worker.yaml','w').write(yaml.safe_dump(out,sort_keys=False))
+          b=open('/tmp/worker.yaml','rb').read()
+          print('LH:built|bytes=%d type=%s host=%s disk=%s'%(len(b),machine.get('type'),machine['network'].get('hostname'),inst.get('disk')))
+          print('LH:install_image|%s'%inst.get('image'))
+          print('LH:cp_endpoint|%s'%(cluster.get('controlPlane') or {}).get('endpoint'))
+          print('LH:cluster_name|%s'%cluster.get('clusterName'))
+          print('LH:has_token|%s'%('yes' if machine.get('token') else 'no'))
+          print('LH:has_ca|%s'%('yes' if (machine.get('ca') or {}).get('crt') else 'no'))
+          enc=base64.b64encode(gzip.compress(b)).decode()
+          print('B64MC:'+enc)
           PY
+          echo "=== validate (cloud mode) ==="
+          talosctl validate --mode cloud --config /tmp/worker.yaml 2>&1 | tail -8 || talosctl validate --mode metal --config /tmp/worker.yaml 2>&1 | tail -8 || true
+          echo "LH:validate_done|$?"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
