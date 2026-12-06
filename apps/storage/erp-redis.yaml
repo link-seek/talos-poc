@@ -1,0 +1,195 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext-redis-cache
+  name: erpnext-redis-cache
+  namespace: erpnext
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: erpnext
+      app.kubernetes.io/name: erpnext-redis-cache
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: erpnext
+        app.kubernetes.io/instance: erpnext
+        app.kubernetes.io/name: erpnext-redis-cache
+    spec:
+      containers:
+      - args:
+        - redis-server
+        - --appendonly
+        - 'no'
+        - --save
+        - ''
+        - --protected-mode
+        - 'no'
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/erpnext-redis@sha256:740ccf999c0ed002bef18e0b3faeeb48ad5a25f1090634386c50b82ef3833c8f
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 6379
+          timeoutSeconds: 1
+        name: redis
+        ports:
+        - containerPort: 6379
+          name: redis
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 6379
+          timeoutSeconds: 1
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      restartPolicy: Always
+      securityContext: {}
+      serviceAccount: erpnext
+      serviceAccountName: erpnext
+      terminationGracePeriodSeconds: 30
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext-redis-queue
+  name: erpnext-redis-queue
+  namespace: erpnext
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: erpnext
+      app.kubernetes.io/name: erpnext-redis-queue
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: erpnext
+        app.kubernetes.io/instance: erpnext
+        app.kubernetes.io/name: erpnext-redis-queue
+    spec:
+      containers:
+      - args:
+        - redis-server
+        - --appendonly
+        - 'no'
+        - --save
+        - ''
+        - --protected-mode
+        - 'no'
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/erpnext-redis@sha256:740ccf999c0ed002bef18e0b3faeeb48ad5a25f1090634386c50b82ef3833c8f
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 6379
+          timeoutSeconds: 1
+        name: redis
+        ports:
+        - containerPort: 6379
+          name: redis
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 6379
+          timeoutSeconds: 1
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      restartPolicy: Always
+      securityContext: {}
+      serviceAccount: erpnext
+      serviceAccountName: erpnext
+      terminationGracePeriodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext-redis-cache
+  name: erpnext-redis-cache
+  namespace: erpnext
+spec:
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+  - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+  - name: redis
+    port: 6379
+    protocol: TCP
+    targetPort: redis
+  selector:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext-redis-cache
+  sessionAffinity: None
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext-redis-queue
+  name: erpnext-redis-queue
+  namespace: erpnext
+spec:
+  internalTrafficPolicy: Cluster
+  ipFamilies:
+  - IPv4
+  ipFamilyPolicy: SingleStack
+  ports:
+  - name: redis
+    port: 6379
+    protocol: TCP
+    targetPort: redis
+  selector:
+    app.kubernetes.io/instance: erpnext
+    app.kubernetes.io/name: erpnext-redis-queue
+  sessionAffinity: None
+  type: ClusterIP
