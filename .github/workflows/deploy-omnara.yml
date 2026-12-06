@@ -79,16 +79,11 @@ jobs:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
           set -euo pipefail
-          kubectl -n gateway apply -f apps/storage/tokyo-gp.yaml 2>&1 | tail -4
-          kubectl -n gateway delete pod -l app=go-policy-tokyo --grace-period=1 >/dev/null 2>&1 || true
+          kubectl -n gateway apply -f apps/storage/tokyo-gp.yaml 2>&1 | tail -3
           kubectl -n gateway rollout status deploy/go-policy-tokyo --timeout=200s 2>&1 || true
-          sleep 10
           echo "LH:pod|$(kubectl -n gateway get pod -l app=go-policy-tokyo -o wide --no-headers 2>&1)"
-          m1=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import os,urllib.request; k=os.environ.get('OPENCODE_API_KEY',''); print('GPM', urllib.request.urlopen(urllib.request.Request('http://go-policy-tokyo:14002/v1/models', headers={'Authorization':'Bearer '+k}), timeout=30).status)" 2>&1 || true)
-          echo "LH:models|$(echo "$m1" | tr '\n' ';' | tail -c 200)"
-          m2=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import os,json,urllib.request; k=os.environ.get('OPENCODE_API_KEY',''); b=json.dumps({'model':'muse-spark-1.3-contributor','messages':[{'role':'user','content':'ok'}],'max_tokens':5}).encode(); print('GPCm', urllib.request.urlopen(urllib.request.Request('http://go-policy-tokyo:14002/v1/chat/completions', data=b, headers={'Authorization':'Bearer '+k,'Content-Type':'application/json'}), timeout=45).status)" 2>&1 || true)
-          echo "LH:muse|$(echo "$m2" | tr '\n' ';' | tail -c 260)"
-          echo "LH:gplog|$(kubectl -n gateway logs deploy/go-policy-tokyo --tail=30 2>&1 | tr '\n' ';' | tail -c 700)"
+          echo "LH:models|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import os,http.client as H; c=H.HTTPConnection('go-policy-tokyo',14002,timeout=30); c.request('GET','/v1/models',headers={'Authorization':'Bearer '+os.environ.get('OPENCODE_API_KEY','')}); r=c.getresponse(); print('MM',r.status,r.read()[:320])" 2>&1 | tr '\n' ';' | tail -c 420)"
+          echo "LH:muse|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import os,json,http.client as H; c=H.HTTPConnection('go-policy-tokyo',14002,timeout=45); b=json.dumps({'model':'muse-spark-1.3-contributor','messages':[{'role':'user','content':'ok'}],'max_tokens':5}); c.request('POST','/v1/chat/completions',body=b,headers={'Authorization':'Bearer '+os.environ.get('OPENCODE_API_KEY',''),'Content-Type':'application/json'}); r=c.getresponse(); print('CC',r.status,r.read()[:320])" 2>&1 | tr '\n' ';' | tail -c 420)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
