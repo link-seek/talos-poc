@@ -1,0 +1,55 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tokyo-egress-script
+  namespace: gateway
+data:
+  t.py: |
+    import urllib.request, os
+    k = os.environ.get('OPENCODE_API_KEY','')
+    def t(u):
+        try:
+            r = urllib.request.Request(u, headers={'Authorization':'Bearer '+k})
+            print('EG', u, 'STATUS', urllib.request.urlopen(r, timeout=25).status, flush=True)
+        except urllib.error.HTTPError as e:
+            print('EG', u, 'HTTP', e.code, flush=True)
+        except Exception as e:
+            print('EG', u, 'ERR', repr(e)[:140], flush=True)
+    t('https://opencode.ai/zen/go/v1/models')
+    t('https://opencode.ai/inference/go/openai/v1/models')
+    t('https://api.cloudflare.com/client/v4/accounts/47ce24ced58f17c9fb15351adcbe67d4/ai/v1/models')
+    print('DONE', flush=True)
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: tokyo-egress-test
+  namespace: gateway
+spec:
+  nodeName: talos-nh6-3nd
+  tolerations:
+  - key: dedicated
+    operator: Equal
+    value: egress
+    effect: NoSchedule
+  imagePullSecrets:
+  - name: swr-pull
+  restartPolicy: Never
+  containers:
+  - name: t
+    image: swr.cn-north-9.myhuaweicloud.com/link-seek/litellm-gateway@sha256:29d2b796e48eb7ea5222ef51bc19dc72eb4361323d6a15b4809ee09c752dc767
+    command: ["python3","/scripts/t.py"]
+    env:
+    - name: OPENCODE_API_KEY
+      valueFrom:
+        secretKeyRef:
+          name: tokyo-test-key
+          key: OPENCODE_API_KEY
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 320Mi}
+    volumeMounts:
+    - {name: s, mountPath: /scripts}
+  volumes:
+  - name: s
+    configMap: {name: tokyo-egress-script}
