@@ -1,0 +1,557 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cognee-trial
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cognee-data
+  namespace: cognee-trial
+spec:
+  storageClassName: longhorn
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+data:
+  token-broker.mjs: "/**\n * Cognee token broker.\n *\n * Maps an OpenCode SSO identity\
+    \ to a Cognee user and returns a short-lived JWT.\n * The OpenCode pods hold only\
+    \ a broker token, never the Cognee passwords.\n *\n * Identity binding (fixes\
+    \ cross-tenant impersonation): when BROKER_TOKENS is set\n * (JSON map identity\
+    \ -> token), the caller's bearer token must equal the entry for\n * the requested\
+    \ identity. Each pod holds only its own identity's token, so a leaked\n * pod\
+    \ token cannot mint another tenant's Cognee JWT. The legacy single BROKER_TOKEN\n\
+    \ * global fallback is deprecated and warns loudly.\n *\n * POST /token  Authorization:\
+    \ Bearer <per-identity token>  {\"identity\":\"xieyucheng\"}\n *   -> {\"token\"\
+    :\"<cognee jwt>\",\"expiresAt\":<ms>}\n *   401 unauthorized | 403 identity_mismatch\
+    \ | 404 unknown_identity | 502 cognee_unavailable\n * GET /health -> {\"status\"\
+    :\"ok\"}\n *\n * Env: BROKER_PORT, BROKER_TOKEN (legacy global), BROKER_TOKENS\
+    \ (JSON map),\n *      COGNEE_BASE_URL, COGNEE_USERS (JSON map).\n */\nimport\
+    \ http from \"node:http\"\nimport { createHash, timingSafeEqual } from \"node:crypto\"\
+    \nimport { pathToFileURL } from \"node:url\"\n\nconst MAX_BODY_BYTES = 8 * 1024\n\
+    \nfunction sha256Hex(s) {\n  return createHash(\"sha256\").update(s, \"utf8\"\
+    ).digest()\n}\n\n/** Constant-time bearer comparison (hash both sides so lengths\
+    \ match). */\nfunction bearerOk(header, expected) {\n  if (typeof header !== \"\
+    string\" || !header.startsWith(\"Bearer \")) return false\n  const a = sha256Hex(header.slice(\"\
+    Bearer \".length))\n  const b = sha256Hex(expected)\n  return a.length === b.length\
+    \ && timingSafeEqual(a, b)\n}\n\nexport function createBroker({ brokerToken, brokerTokens,\
+    \ cogneeBase, users, fetchImpl = fetch }) {\n  if (!cogneeBase) throw new Error(\"\
+    COGNEE_BASE_URL is required\")\n  if (!brokerToken && !brokerTokens) throw new\
+    \ Error(\"BROKER_TOKEN or BROKER_TOKENS is required\")\n  const tokens = brokerTokens\
+    \ && typeof brokerTokens === \"object\" ? brokerTokens : null\n  if (tokens) {\n\
+    \    for (const [identity, t] of Object.entries(tokens)) {\n      if (typeof t\
+    \ !== \"string\" || !t) throw new Error(`BROKER_TOKENS[${identity}] must be a\
+    \ non-empty string`)\n    }\n  } else {\n    console.error(\"[token-broker] WARNING:\
+    \ using legacy global BROKER_TOKEN; set BROKER_TOKENS (per-identity) to prevent\
+    \ cross-tenant minting\")\n  }\n  const base = cogneeBase.replace(/\\/+$/, \"\"\
+    )\n  const cache = new Map()\n\n  const jwtExpiry = (token) => {\n    try {\n\
+    \      const payload = JSON.parse(Buffer.from(token.split(\".\")[1] ?? \"\", \"\
+    base64url\").toString(\"utf8\"))\n      return typeof payload.exp === \"number\"\
+    \ ? payload.exp * 1000 : 0\n    } catch {\n      return 0\n    }\n  }\n\n  /**\
+    \ null = unknown identity; throws = Cognee upstream failure. */\n  async function\
+    \ login(identity) {\n    const creds = users[identity]\n    if (!creds) return\
+    \ null\n    const cached = cache.get(identity)\n    if (cached && Date.now() <\
+    \ cached.expiresAt - 60_000) return cached\n    let res\n    try {\n      res\
+    \ = await fetchImpl(`${base}/api/v1/auth/login`, {\n        method: \"POST\",\n\
+    \        headers: { \"content-type\": \"application/x-www-form-urlencoded\" },\n\
+    \        body: new URLSearchParams({ username: creds.email, password: creds.password,\
+    \ grant_type: \"password\" }),\n        signal: AbortSignal.timeout(20_000),\n\
+    \      })\n    } catch (error) {\n      throw new Error(`cognee login unreachable:\
+    \ ${String(error)}`)\n    }\n    if (!res.ok) throw new Error(`cognee login failed:\
+    \ ${res.status}`)\n    const data = await res.json()\n    if (!data.access_token)\
+    \ throw new Error(\"cognee login returned no access_token\")\n    const entry\
+    \ = { token: data.access_token, expiresAt: jwtExpiry(data.access_token) || Date.now()\
+    \ + 50 * 60_000 }\n    cache.set(identity, entry)\n    return entry\n  }\n\n \
+    \ const server = http.createServer(async (req, res) => {\n    const send = (status,\
+    \ body) => {\n      res.writeHead(status, { \"content-type\": \"application/json\"\
+    , \"cache-control\": \"no-store\" })\n      res.end(JSON.stringify(body))\n  \
+    \  }\n    let pathname = req.url || \"/\"\n    try {\n      pathname = new URL(req.url\
+    \ || \"/\", \"http://x\").pathname\n    } catch {\n      return send(400, { error:\
+    \ \"bad_url\" })\n    }\n    if (req.method === \"GET\" && pathname === \"/health\"\
+    ) {\n      return send(200, { status: \"ok\" })\n    }\n    if (req.method !==\
+    \ \"POST\" || pathname !== \"/token\") return send(404, { error: \"not_found\"\
+    \ })\n    const chunks = []\n    let size = 0\n    for await (const chunk of req)\
+    \ {\n      size += chunk.length\n      if (size <= MAX_BODY_BYTES) chunks.push(chunk)\
+    \ // bounded: drain the rest without storing\n    }\n    if (size > MAX_BODY_BYTES)\
+    \ return send(413, { error: \"body_too_large\" })\n    let body\n    try {\n \
+    \     body = JSON.parse(Buffer.concat(chunks).toString(\"utf8\") || \"{}\")\n\
+    \    } catch {\n      return send(400, { error: \"bad_json\" })\n    }\n    const\
+    \ identity = typeof body.identity === \"string\" ? body.identity.trim() : \"\"\
+    \n    if (!identity) return send(400, { error: \"identity_required\" })\n    const\
+    \ auth = req.headers.authorization ?? \"\"\n    if (tokens) {\n      const expected\
+    \ = tokens[identity]\n      if (!expected) return send(404, { error: \"unknown_identity\"\
+    \ })\n      if (!bearerOk(auth, expected)) return send(401, { error: \"unauthorized\"\
+    \ })\n    } else {\n      if (!bearerOk(auth, brokerToken)) return send(401, {\
+    \ error: \"unauthorized\" })\n    }\n    try {\n      const entry = await login(identity)\n\
+    \      if (!entry) return send(404, { error: \"unknown_identity\" })\n      return\
+    \ send(200, entry)\n    } catch (error) {\n      console.error(`[token-broker]\
+    \ login failed for ${identity}: ${String(error)}`)\n      return send(502, { error:\
+    \ \"cognee_unavailable\" })\n    }\n  })\n\n  return { server, users: Object.keys(users)\
+    \ }\n}\n\nfunction parseMap(raw, name) {\n  if (!raw) return null\n  try {\n \
+    \   const parsed = JSON.parse(raw)\n    if (!parsed || typeof parsed !== \"object\"\
+    \ || Array.isArray(parsed)) throw new Error(\"not an object\")\n    return parsed\n\
+    \  } catch (error) {\n    console.error(`[token-broker] invalid ${name}: ${String(error)}`)\n\
+    \    process.exit(2)\n  }\n}\n\nif (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)\
+    \ {\n  const port = Number(process.env.BROKER_PORT ?? 8787)\n  const users = parseMap(process.env.COGNEE_USERS\
+    \ ?? \"{}\", \"COGNEE_USERS\") ?? {}\n  const brokerTokens = parseMap(process.env.BROKER_TOKENS\
+    \ ?? \"\", \"BROKER_TOKENS\")\n  const broker = createBroker({\n    brokerToken:\
+    \ process.env.BROKER_TOKEN ?? \"\",\n    brokerTokens,\n    cogneeBase: process.env.COGNEE_BASE_URL\
+    \ ?? \"\",\n    users,\n  })\n  broker.server.listen(port, \"0.0.0.0\", () =>\
+    \ {\n    console.log(`token-broker listening on :${port} users=${broker.users.length}\
+    \ bound=${brokerTokens ? \"per-identity\" : \"legacy-global\"}`)\n  })\n}\n"
+kind: ConfigMap
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: '{"apiVersion":"v1","data":{"token-broker.mjs":"/**\n
+      * Cognee token broker.\n *\n * Maps an OpenCode SSO identity to a Cognee user
+      and returns a short-lived JWT.\n * The OpenCode pods hold only a broker token,
+      never the Cognee passwords.\n *\n * Identity binding (fixes cross-tenant impersonation):
+      when BROKER_TOKENS is set\n * (JSON map identity -\u003e token), the caller''s
+      bearer token must equal the entry for\n * the requested identity. Each pod holds
+      only its own identity''s token, so a leaked\n * pod token cannot mint another
+      tenant''s Cognee JWT. The legacy single BROKER_TOKEN\n * global fallback is
+      deprecated and warns loudly.\n *\n * POST /token  Authorization: Bearer \u003cper-identity
+      token\u003e  {\"identity\":\"xieyucheng\"}\n *   -\u003e {\"token\":\"\u003ccognee
+      jwt\u003e\",\"expiresAt\":\u003cms\u003e}\n *   401 unauthorized | 403 identity_mismatch
+      | 404 unknown_identity | 502 cognee_unavailable\n * GET /health -\u003e {\"status\":\"ok\"}\n
+      *\n * Env: BROKER_PORT, BROKER_TOKEN (legacy global), BROKER_TOKENS (JSON map),\n
+      *      COGNEE_BASE_URL, COGNEE_USERS (JSON map).\n */\nimport http from \"node:http\"\nimport
+      { createHash, timingSafeEqual } from \"node:crypto\"\nimport { pathToFileURL
+      } from \"node:url\"\n\nconst MAX_BODY_BYTES = 8 * 1024\n\nfunction sha256Hex(s)
+      {\n  return createHash(\"sha256\").update(s, \"utf8\").digest()\n}\n\n/** Constant-time
+      bearer comparison (hash both sides so lengths match). */\nfunction bearerOk(header,
+      expected) {\n  if (typeof header !== \"string\" || !header.startsWith(\"Bearer
+      \")) return false\n  const a = sha256Hex(header.slice(\"Bearer \".length))\n  const
+      b = sha256Hex(expected)\n  return a.length === b.length \u0026\u0026 timingSafeEqual(a,
+      b)\n}\n\nexport function createBroker({ brokerToken, brokerTokens, cogneeBase,
+      users, fetchImpl = fetch }) {\n  if (!cogneeBase) throw new Error(\"COGNEE_BASE_URL
+      is required\")\n  if (!brokerToken \u0026\u0026 !brokerTokens) throw new Error(\"BROKER_TOKEN
+      or BROKER_TOKENS is required\")\n  const tokens = brokerTokens \u0026\u0026
+      typeof brokerTokens === \"object\" ? brokerTokens : null\n  if (tokens) {\n    for
+      (const [identity, t] of Object.entries(tokens)) {\n      if (typeof t !== \"string\"
+      || !t) throw new Error(`BROKER_TOKENS[${identity}] must be a non-empty string`)\n    }\n  }
+      else {\n    console.error(\"[token-broker] WARNING: using legacy global BROKER_TOKEN;
+      set BROKER_TOKENS (per-identity) to prevent cross-tenant minting\")\n  }\n  const
+      base = cogneeBase.replace(/\\/+$/, \"\")\n  const cache = new Map()\n\n  const
+      jwtExpiry = (token) =\u003e {\n    try {\n      const payload = JSON.parse(Buffer.from(token.split(\".\")[1]
+      ?? \"\", \"base64url\").toString(\"utf8\"))\n      return typeof payload.exp
+      === \"number\" ? payload.exp * 1000 : 0\n    } catch {\n      return 0\n    }\n  }\n\n  /**
+      null = unknown identity; throws = Cognee upstream failure. */\n  async function
+      login(identity) {\n    const creds = users[identity]\n    if (!creds) return
+      null\n    const cached = cache.get(identity)\n    if (cached \u0026\u0026 Date.now()
+      \u003c cached.expiresAt - 60_000) return cached\n    let res\n    try {\n      res
+      = await fetchImpl(`${base}/api/v1/auth/login`, {\n        method: \"POST\",\n        headers:
+      { \"content-type\": \"application/x-www-form-urlencoded\" },\n        body:
+      new URLSearchParams({ username: creds.email, password: creds.password, grant_type:
+      \"password\" }),\n        signal: AbortSignal.timeout(20_000),\n      })\n    }
+      catch (error) {\n      throw new Error(`cognee login unreachable: ${String(error)}`)\n    }\n    if
+      (!res.ok) throw new Error(`cognee login failed: ${res.status}`)\n    const data
+      = await res.json()\n    if (!data.access_token) throw new Error(\"cognee login
+      returned no access_token\")\n    const entry = { token: data.access_token, expiresAt:
+      jwtExpiry(data.access_token) || Date.now() + 50 * 60_000 }\n    cache.set(identity,
+      entry)\n    return entry\n  }\n\n  const server = http.createServer(async (req,
+      res) =\u003e {\n    const send = (status, body) =\u003e {\n      res.writeHead(status,
+      { \"content-type\": \"application/json\", \"cache-control\": \"no-store\" })\n      res.end(JSON.stringify(body))\n    }\n    let
+      pathname = req.url || \"/\"\n    try {\n      pathname = new URL(req.url ||
+      \"/\", \"http://x\").pathname\n    } catch {\n      return send(400, { error:
+      \"bad_url\" })\n    }\n    if (req.method === \"GET\" \u0026\u0026 pathname
+      === \"/health\") {\n      return send(200, { status: \"ok\" })\n    }\n    if
+      (req.method !== \"POST\" || pathname !== \"/token\") return send(404, { error:
+      \"not_found\" })\n    const chunks = []\n    let size = 0\n    for await (const
+      chunk of req) {\n      size += chunk.length\n      if (size \u003c= MAX_BODY_BYTES)
+      chunks.push(chunk) // bounded: drain the rest without storing\n    }\n    if
+      (size \u003e MAX_BODY_BYTES) return send(413, { error: \"body_too_large\" })\n    let
+      body\n    try {\n      body = JSON.parse(Buffer.concat(chunks).toString(\"utf8\")
+      || \"{}\")\n    } catch {\n      return send(400, { error: \"bad_json\" })\n    }\n    const
+      identity = typeof body.identity === \"string\" ? body.identity.trim() : \"\"\n    if
+      (!identity) return send(400, { error: \"identity_required\" })\n    const auth
+      = req.headers.authorization ?? \"\"\n    if (tokens) {\n      const expected
+      = tokens[identity]\n      if (!expected) return send(404, { error: \"unknown_identity\"
+      })\n      if (!bearerOk(auth, expected)) return send(401, { error: \"unauthorized\"
+      })\n    } else {\n      if (!bearerOk(auth, brokerToken)) return send(401, {
+      error: \"unauthorized\" })\n    }\n    try {\n      const entry = await login(identity)\n      if
+      (!entry) return send(404, { error: \"unknown_identity\" })\n      return send(200,
+      entry)\n    } catch (error) {\n      console.error(`[token-broker] login failed
+      for ${identity}: ${String(error)}`)\n      return send(502, { error: \"cognee_unavailable\"
+      })\n    }\n  })\n\n  return { server, users: Object.keys(users) }\n}\n\nfunction
+      parseMap(raw, name) {\n  if (!raw) return null\n  try {\n    const parsed =
+      JSON.parse(raw)\n    if (!parsed || typeof parsed !== \"object\" || Array.isArray(parsed))
+      throw new Error(\"not an object\")\n    return parsed\n  } catch (error) {\n    console.error(`[token-broker]
+      invalid ${name}: ${String(error)}`)\n    process.exit(2)\n  }\n}\n\nif (process.argv[1]
+      \u0026\u0026 import.meta.url === pathToFileURL(process.argv[1]).href) {\n  const
+      port = Number(process.env.BROKER_PORT ?? 8787)\n  const users = parseMap(process.env.COGNEE_USERS
+      ?? \"{}\", \"COGNEE_USERS\") ?? {}\n  const brokerTokens = parseMap(process.env.BROKER_TOKENS
+      ?? \"\", \"BROKER_TOKENS\")\n  const broker = createBroker({\n    brokerToken:
+      process.env.BROKER_TOKEN ?? \"\",\n    brokerTokens,\n    cogneeBase: process.env.COGNEE_BASE_URL
+      ?? \"\",\n    users,\n  })\n  broker.server.listen(port, \"0.0.0.0\", () =\u003e
+      {\n    console.log(`token-broker listening on :${port} users=${broker.users.length}
+      bound=${brokerTokens ? \"per-identity\" : \"legacy-global\"}`)\n  })\n}\n"},"kind":"ConfigMap","metadata":{"annotations":{},"creationTimestamp":null,"name":"cognee-token-broker","namespace":"cognee-trial"}}
+
+      '
+  name: cognee-token-broker
+  namespace: cognee-trial
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cognee
+  namespace: cognee-trial
+spec:
+  selector:
+    app: cognee
+  ports:
+  - name: mcp
+    port: 8000
+    targetPort: 8000
+  - name: api
+    port: 8001
+    targetPort: 8001
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cognee-token-broker
+  namespace: cognee-trial
+spec:
+  selector:
+    app: cognee-token-broker
+  ports:
+  - name: http
+    port: 8787
+    targetPort: 8787
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    deployment.kubernetes.io/revision: '9'
+  labels:
+    app: cognee
+  name: cognee
+  namespace: cognee-trial
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: cognee
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      annotations:
+        cognee-rest: '2026-11-27'
+      labels:
+        app: cognee
+    spec:
+      containers:
+      - args:
+        - --transport
+        - http
+        - --host
+        - 0.0.0.0
+        - --port
+        - '8000'
+        - --api-url
+        - http://127.0.0.1:8001
+        - --api-token
+        - $(COGNEE_MCP_API_TOKEN)
+        - --api-auth-scheme
+        - x-api-key
+        - --tool-mode
+        - default
+        - --no-migration
+        command:
+        - /app/.venv/bin/cognee-mcp
+        env:
+        - name: COGNEE_MCP_API_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: COGNEE_MCP_API_TOKEN
+              name: cognee-trial-env
+        - name: COGNEE_SKIP_CONNECTION_TEST
+          value: 'true'
+        - name: TELEMETRY_DISABLED
+          value: 'true'
+        - name: MCP_ALLOWED_HOSTS
+          value: cognee:*,cognee.cognee-trial:*,cognee.cognee-trial.svc:*,cognee.cognee-trial.svc.cluster.local:*
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          successThreshold: 1
+          tcpSocket:
+            port: 8000
+          timeoutSeconds: 5
+        name: cognee-mcp
+        ports:
+        - containerPort: 8000
+          name: mcp
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          successThreshold: 1
+          tcpSocket:
+            port: 8000
+          timeoutSeconds: 5
+        resources:
+          limits:
+            cpu: '1'
+            memory: 1Gi
+          requests:
+            cpu: 50m
+            memory: 256Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      - command:
+        - /app/.venv/bin/uvicorn
+        - cognee.api.client:app
+        - --host
+        - 0.0.0.0
+        - --port
+        - '8001'
+        - --workers
+        - '1'
+        env:
+        - name: ENABLE_BACKEND_ACCESS_CONTROL
+          value: 'true'
+        - name: REQUIRE_AUTHENTICATION
+          value: 'true'
+        - name: HASH_API_KEY
+          value: 'true'
+        - name: COGNEE_SKIP_CONNECTION_TEST
+          value: 'true'
+        - name: TELEMETRY_DISABLED
+          value: 'true'
+        - name: COGNEE_LOG_SEARCH_HISTORY
+          value: 'false'
+        - name: SYSTEM_ROOT_DIRECTORY
+          value: /cognee-storage/system
+        - name: DATA_ROOT_DIRECTORY
+          value: /cognee-storage/data
+        - name: LLM_PROVIDER
+          value: custom
+        - name: LLM_MODEL
+          value: openai/muse-spark-1.3-contributor
+        - name: LLM_ENDPOINT
+          value: http://opencode-go-policy.gateway.svc.cluster.local:14002/v1
+        - name: LLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: LITELLM_API_KEY
+              name: cognee-trial-env
+              optional: true
+        - name: EMBEDDING_PROVIDER
+          value: openai_compatible
+        - name: EMBEDDING_MODEL
+          value: '@cf/baai/bge-m3'
+        - name: EMBEDDING_DIMENSIONS
+          value: '1024'
+        - name: EMBEDDING_ENDPOINT
+          value: https://api.cloudflare.com/client/v4/accounts/47ce24ced58f17c9fb15351adcbe67d4/ai/v1
+        - name: EMBEDDING_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: CF_AI_TOKEN
+              name: cognee-trial-env
+              optional: true
+        - name: FASTAPI_USERS_JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: FASTAPI_USERS_JWT_SECRET
+              name: cognee-trial-env
+        - name: FASTAPI_USERS_RESET_PASSWORD_TOKEN_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: FASTAPI_USERS_RESET_PASSWORD_TOKEN_SECRET
+              name: cognee-trial-env
+        - name: FASTAPI_USERS_VERIFICATION_TOKEN_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: FASTAPI_USERS_VERIFICATION_TOKEN_SECRET
+              name: cognee-trial-env
+        - name: DEFAULT_USER_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: DEFAULT_USER_PASSWORD
+              name: cognee-trial-env
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 10
+          httpGet:
+            path: /health
+            port: 8001
+            scheme: HTTP
+          initialDelaySeconds: 120
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 30
+        name: cognee-api
+        ports:
+        - containerPort: 8001
+          name: http
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 6
+          httpGet:
+            path: /health
+            port: 8001
+            scheme: HTTP
+          initialDelaySeconds: 20
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 10
+        resources:
+          limits:
+            cpu: '2'
+            memory: 4Gi
+          requests:
+            cpu: 50m
+            memory: 1536Mi
+        startupProbe:
+          failureThreshold: 30
+          httpGet:
+            path: /health
+            port: 8001
+            scheme: HTTP
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 10
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /cognee-storage
+          name: data
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: cognee-data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    deployment.kubernetes.io/revision: '11'
+    kubectl.kubernetes.io/last-applied-configuration: '{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"annotations":{},"labels":{"app":"cognee-token-broker"},"name":"cognee-token-broker","namespace":"cognee-trial"},"spec":{"replicas":1,"selector":{"matchLabels":{"app":"cognee-token-broker"}},"template":{"metadata":{"labels":{"app":"cognee-token-broker"}},"spec":{"containers":[{"command":["node","/app/token-broker.mjs"],"env":[{"name":"BROKER_PORT","value":"8787"},{"name":"COGNEE_BASE_URL","value":"http://cognee.cognee-trial.svc.cluster.local:8001"},{"name":"BROKER_TOKENS","valueFrom":{"secretKeyRef":{"key":"BROKER_TOKENS","name":"cognee-broker-env"}}},{"name":"COGNEE_USERS","valueFrom":{"secretKeyRef":{"key":"COGNEE_USERS","name":"cognee-broker-env"}}}],"image":"swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:51f75e112b2cdd3168dbcf565096af0dadbe60cc4d067947bb0b0697a1723d5f","livenessProbe":{"httpGet":{"path":"/health","port":8787},"initialDelaySeconds":30,"periodSeconds":30},"name":"broker","ports":[{"containerPort":8787,"name":"http"}],"readinessProbe":{"httpGet":{"path":"/health","port":8787},"initialDelaySeconds":5,"periodSeconds":10},"resources":{"limits":{"cpu":"200m","memory":"128Mi"},"requests":{"cpu":"20m","memory":"32Mi"}},"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true},"volumeMounts":[{"mountPath":"/app/token-broker.mjs","name":"broker-src","readOnly":true,"subPath":"token-broker.mjs"}]}],"imagePullSecrets":[{"name":"swr-pull"}],"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"volumes":[{"configMap":{"name":"cognee-token-broker"},"name":"broker-src"}]}}}}
+
+      '
+  labels:
+    app: cognee-token-broker
+  name: cognee-token-broker
+  namespace: cognee-trial
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: cognee-token-broker
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/restartedAt: '2026-11-27T10:14:57+08:00'
+      labels:
+        app: cognee-token-broker
+    spec:
+      containers:
+      - command:
+        - node
+        - /app/token-broker.mjs
+        env:
+        - name: BROKER_PORT
+          value: '8787'
+        - name: COGNEE_BASE_URL
+          value: http://cognee.cognee-trial.svc.cluster.local:8001
+        - name: BROKER_TOKENS
+          valueFrom:
+            secretKeyRef:
+              key: BROKER_TOKENS
+              name: cognee-broker-env
+        - name: COGNEE_USERS
+          valueFrom:
+            secretKeyRef:
+              key: COGNEE_USERS
+              name: cognee-broker-env
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:51f75e112b2cdd3168dbcf565096af0dadbe60cc4d067947bb0b0697a1723d5f
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /health
+            port: 8787
+            scheme: HTTP
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 1
+        name: broker
+        ports:
+        - containerPort: 8787
+          name: http
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /health
+            port: 8787
+            scheme: HTTP
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+        resources:
+          limits:
+            cpu: 200m
+            memory: 128Mi
+          requests:
+            cpu: 20m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /app/token-broker.mjs
+          name: broker-src
+          readOnly: true
+          subPath: token-broker.mjs
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - configMap:
+          defaultMode: 420
+          name: cognee-token-broker
+        name: broker-src
