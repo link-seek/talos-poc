@@ -74,18 +74,36 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'talosinfo3') }}
+        if: ${{ contains(inputs.stage, 'vdbpeek') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          N=100.127.163.22
-          echo "===UV-spec==="; talosctl -e $N -n $N get volumeconfig u-seaweedfs -o yaml 2>&1 | sed -n '1,80p'
-          echo "===UV-status==="; talosctl -e $N -n $N get volumestatus u-seaweedfs -o yaml 2>&1 | sed -n '1,60p'
-          echo "===discoveredvolumes==="; talosctl -e $N -n $N get discoveredvolumes 2>&1 | head -40
-          echo "===vdb-full==="; talosctl -e $N -n $N get disks vdb -o yaml 2>&1 | sed -n '1,60p'
-          echo "===uservolumeconfig-resource?==="; talosctl -e $N -n $N get uservolumeconfigs.block.talos.dev 2>&1 | head; talosctl -e $N -n $N get uv 2>&1 | head
+          cat <<'YAML' | kubectl apply -f -
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: vdb-peek
+            namespace: longhorn-system
+          spec:
+            restartPolicy: Never
+            nodeName: host-192-168-1-76
+            containers:
+            - name: peek
+              image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
+              command: ["sh","-c","mkdir -p /mnt/v; blkid /dev/vdb 2>&1; mount -o ro /dev/vdb /mnt/v 2>&1 && { echo CONTENTSLS:; ls -la /mnt/v 2>&1; echo TOPCOUNT:; ls -A /mnt/v 2>/dev/null | wc -l; echo DU:; du -sh /mnt/v/* 2>/dev/null; umount /mnt/v; echo UNMOUNTED; } || echo MOUNTFAIL"]
+              securityContext: {privileged: true}
+              volumeMounts:
+              - {name: dev, mountPath: /dev}
+            volumes:
+            - name: dev
+              hostPath: {path: /dev}
+          YAML
+          kubectl -n longhorn-system wait --for=condition=Ready pod/vdb-peek --timeout=120s 2>&1 | tail -1 || true
+          sleep 4
+          echo "LH:peek|$(kubectl -n longhorn-system logs vdb-peek 2>&1 | tr '\n' ';')"
+          kubectl -n longhorn-system delete pod vdb-peek --grace-period=0 --force >/dev/null 2>&1 || true
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
