@@ -74,27 +74,26 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'reboot') }}
+        if: ${{ contains(inputs.stage, 'diag') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set -uo pipefail
-          echo "LH:auth_cnt|$(talosctl -n 120.77.76.20 get mc v1alpha1 -o yaml 2>/dev/null | grep -ic 'RegistryAuthConfig')"
-          echo "=== image pull test (kubelet) ==="
-          talosctl -n 120.77.76.20 image pull ghcr.io/siderolabs/kubelet:v1.37.1 2>&1 | tail -8 | sed 's/^/LH:pull|/'
-          echo "=== reboot ==="
-          talosctl -n 120.77.76.20 reboot --wait=false 2>&1 | tail -3 | sed 's/^/LH:reboot|/' || true
-          sleep 150
-          for i in 1 2 3 4 5; do
-            K=$(talosctl -n 120.77.76.20 service kubelet 2>&1 | grep -E 'STATE' | tr '\n' ' ')
-            echo "LH:kube$i|$K"
-            echo "$K" | grep -q Running && break
-            sleep 25
-          done
-          echo "LH:cri|$(talosctl -n 120.77.76.20 service cri 2>&1 | grep STATE | tr '\n' ' ')"
-          echo "LH:nodes|$(kubectl get nodes --no-headers 2>&1 | awk '{print $1"="$2}' | tr '\n' ' ')"
+          N=120.77.76.20
+          echo "=== full kubelet service ==="
+          talosctl -n $N service kubelet 2>&1 | sed 's/^/LH:svc|/'
+          echo "=== kubelet logs ==="
+          talosctl -n $N logs kubelet 2>&1 | tail -20 | sed 's/^/LH:klog|/'
+          echo "=== cri logs (pull errors) ==="
+          talosctl -n $N logs cri 2>&1 | grep -iE 'kubelet|unauthor|401|swr|error|failed' | tail -15 | sed 's/^/LH:crilog|/'
+          echo "=== explicit image pull test ==="
+          talosctl -n $N image pull ghcr.io/siderolabs/kubelet:v1.37.1 2>&1 | tail -6 | sed 's/^/LH:pull|/'
+          echo "=== mounts (var/lib, mnt) ==="
+          talosctl -n $N get mounts 2>&1 | grep -iE 'mnt|/var/lib|NODE|kubelet' | head -15 | sed 's/^/LH:mnt|/'
+          echo "=== installed? ephemeral/state ==="
+          talosctl -n $N get disks 2>&1 | sed 's/^/LH:disk|/' | head -8
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
