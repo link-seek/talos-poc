@@ -74,20 +74,21 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'waitready') }}
+        if: ${{ contains(inputs.stage, 'checknow') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set -uo pipefail
-          echo "=== test registry.k8s.io/pause via configured mirror ==="
-          timeout 120 talosctl -n 120.77.76.20 image pull registry.k8s.io/pause:3.10.2 2>&1 | tail -3 | sed 's/^/LH:pulltest|/'
-          sleep 60
-          kubectl get nodes --no-headers 2>&1 | sed 's/^/LH:node|/'
-          kubectl -n kube-system get pods -o wide --no-headers 2>&1 | grep talos-ali-sz | sed 's/^/LH:pod|/'
-          echo "=== flannel events tail ==="
-          kubectl -n kube-system describe pod kube-flannel-6rpkw 2>&1 | tail -6 | sed 's/^/LH:fe|/'
+          echo "=== node status ==="
+          kubectl get nodes --no-headers 2>&1 | sed 's/^/LH:node|/' || true
+          echo "=== ali pods ==="
+          kubectl -n kube-system get pods -o wide --no-headers 2>&1 | grep talos-ali-sz | sed 's/^/LH:pod|/' || true
+          echo "=== flannel latest events ==="
+          kubectl -n kube-system describe pod kube-flannel-6rpkw 2>&1 | tail -8 | sed 's/^/LH:fe|/' || true
+          echo "=== persisted registry.k8s.io mirror ==="
+          talosctl -n 120.77.76.20 get mc v1alpha1 -o yaml 2>/dev/null | grep -A4 'name: registry.k8s.io' | sed 's/^/LH:mc|/' || true
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
