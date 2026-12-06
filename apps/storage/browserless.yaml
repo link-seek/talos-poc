@@ -23,7 +23,7 @@ spec:
         - {name: TIMEOUT, value: "600000"}
         - {name: HEALTH, value: "true"}
         resources:
-          requests: {cpu: 100m, memory: 256Mi}
+          requests: {cpu: 10m, memory: 256Mi}
           limits: {memory: 2Gi}
         volumeMounts: [{name: dshm, mountPath: /dev/shm}]
         readinessProbe: {httpGet: {path: /, port: 3000}, initialDelaySeconds: 10, periodSeconds: 10, failureThreshold: 6}
