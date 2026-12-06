@@ -79,13 +79,14 @@ jobs:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
         run: |
           set -euo pipefail
-          kubectl -n gateway create secret generic tokyo-test-key --from-literal=OPENCODE_API_KEY="$OPENCODE_API_KEY" --dry-run=client -o yaml | kubectl apply -f -
-          kubectl apply -f apps/storage/tokyo-egress-test.yaml 2>&1 | tail -6
-          kubectl -n gateway wait --for=condition=Ready pod/tokyo-egress-test --timeout=300s 2>&1 || true
-          sleep 15
-          echo "LH:egress|$(kubectl -n gateway logs tokyo-egress-test 2>&1 | tr '\n' ';')"
-          echo "LH:pod|$(kubectl -n gateway get pod tokyo-egress-test -o wide --no-headers 2>&1)"
-          kubectl -n gateway delete pod tokyo-egress-test --ignore-not-found >/dev/null 2>&1 || true
+          kubectl -n gateway apply -f apps/storage/tokyo-gp.yaml 2>&1 | tail -6
+          kubectl -n gateway rollout status deploy/go-policy-tokyo --timeout=240s 2>&1 || true
+          echo "LH:pod|$(kubectl -n gateway get pod -l app=go-policy-tokyo -o wide --no-headers 2>&1)"
+          mM=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import os,urllib.request; k=os.environ.get('OPENCODE_API_KEY',''); print('GPM', urllib.request.urlopen(urllib.request.Request('http://go-policy-tokyo:14002/v1/models', headers={'Authorization':'Bearer '+k}), timeout=30).status)" 2>&1 || true)
+          echo "LH:gpmodels|$(echo "$mM" | tr '\n' ';')"
+          mC=$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import os,json,urllib.request; k=os.environ.get('OPENCODE_API_KEY',''); b=json.dumps({'model':'deepseek-v4.1-flash','messages':[{'role':'user','content':'ok'}],'max_tokens':5}).encode(); print('GPC', urllib.request.urlopen(urllib.request.Request('http://go-policy-tokyo:14002/v1/chat/completions', data=b, headers={'Authorization':'Bearer '+k,'Content-Type':'application/json'}), timeout=40).status)" 2>&1 || true)
+          echo "LH:gpchat|$(echo "$mC" | tr '\n' ';')"
+          echo "LH:gplog|$(kubectl -n gateway logs deploy/go-policy-tokyo --tail=20 2>&1 | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
