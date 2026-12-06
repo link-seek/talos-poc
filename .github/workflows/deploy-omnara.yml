@@ -74,21 +74,20 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'infisRoutes') }}
+        if: ${{ contains(inputs.stage, 'infisBoot') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set +e
-          kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python3 -c "import http.client as H
-          paths=[('POST','/api/v1/auth/login'),('POST','/api/v2/auth/login'),('POST','/api/v3/auth/login'),('POST','/api/v1/admin/bootstrap'),('POST','/api/v1/auth/signup'),('POST','/api/v3/signup'),('GET','/api/v1/openapi.json'),('GET','/api/docs'),('GET','/api/status')]
-          for m,p in paths:
-              try:
-                  c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=8)
-                  c.request(m,p,body=b'{}' if m=='POST' else None,headers={'Content-Type':'application/json'})
-                  r=c.getresponse(); print(m,p,r.status)
-              except Exception as e: print(m,p,'ERR',e)
-          " 2>&1 | tail -20
+          echo "LH:boot|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python3 -c "import http.client as H,json
+          c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=25)
+          b=json.dumps({'email':'admin@talos.local','password':'Admin#Passw0rd2026','firstName':'admin','lastName':'ops','organizationName':'xieyucheng'}).encode()
+          c.request('POST','/api/v1/admin/bootstrap',body=b,headers={'Content-Type':'application/json'});r=c.getresponse();print('BOOT',r.status,r.read().decode()[:300])" 2>&1 | tr '\n' ';' | cut -c1-700)"
+          echo "LH:login|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python3 -c "import http.client as H,json
+          c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=25)
+          b=json.dumps({'email':'admin@talos.local','password':'Admin#Passw0rd2026'}).encode()
+          c.request('POST','/api/v3/auth/login',body=b,headers={'Content-Type':'application/json'});r=c.getresponse();t=r.read().decode();print('LOGIN',r.status,t[:200])" 2>&1 | tr '\n' ';' | cut -c1-500)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
