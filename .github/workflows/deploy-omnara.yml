@@ -74,18 +74,18 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'vdbS3yx') }}
+        if: ${{ contains(inputs.stage, 'vdbS3team') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          NS=opencode-yingxin
+          NS=opencode-team
           geturl(){ kubectl -n longhorn-system get backups.longhorn.io -o json 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);u=[b['status']['url'] for b in d['items'] if '$1' in b.get('status',{}).get('url','') and b['status'].get('state')=='Completed'];print(u[0] if u else '')"; }
-          mkrestore_sc(){ name=$1; url=$2; cat <<YAML | kubectl apply -f - >/dev/null
+          mkrestore_sc(){ cat <<YAML | kubectl apply -f - >/dev/null
           apiVersion: storage.k8s.io/v1
           kind: StorageClass
-          metadata: {name: $name}
+          metadata: {name: $1}
           provisioner: driver.longhorn.io
           allowVolumeExpansion: true
           reclaimPolicy: Delete
@@ -93,7 +93,7 @@ jobs:
           parameters:
             numberOfReplicas: "1"
             diskSelector: "vdb"
-            fromBackup: "$url"
+            fromBackup: "$2"
           YAML
           }
           switch_vol(){ ns=$1; pvc=$2; size=$3; vol=$4; sc=$5
@@ -112,43 +112,37 @@ jobs:
             storageClassName: $sc
             resources: {requests: {storage: $size}}
           YAML
-            for i in $(seq 1 45); do ph=$(kubectl -n $ns get pvc $pvc -o jsonpath='{.status.phase}' 2>/dev/null||true); echo "    pvc $pvc=$ph"; [ "$ph" = "Bound" ] && break; sleep 8; done
+            for i in $(seq 1 45); do ph=$(kubectl -n $ns get pvc $pvc -o jsonpath='{.status.phase}' 2>/dev/null||true); echo "    $pvc=$ph"; [ "$ph" = "Bound" ] && break; sleep 8; done
           }
-          echo "=== scale yingxin down ==="
-          kubectl -n $NS scale deploy/opencode --replicas=0 2>&1 | tail -1
-          kubectl -n $NS wait --for=delete pod --all --timeout=150s 2>&1 | tail -1 || true
-          echo "=== switch work (2Gi) ==="
-          switch_vol $NS opencode-work 2Gi pvc-0d10e614-8971-4820-bac9-a9af2c70c075 lh-r-yx-work
-          echo "=== switch data (5Gi) ==="
-          switch_vol $NS opencode-data 5Gi pvc-618a5c6b-2a7f-4cd9-b6e3-70256a186088 lh-r-yx-data
-          echo "=== verify data via temp pod ==="
-          kubectl -n $NS delete pod yxcheck --ignore-not-found --grace-period=0 --force >/dev/null 2>&1||true
+          echo "=== scale team down ==="; kubectl -n $NS scale deploy/opencode --replicas=0 2>&1|tail -1; kubectl -n $NS wait --for=delete pod --all --timeout=150s 2>&1|tail -1||true
+          echo "=== switch team work/data ==="
+          switch_vol $NS opencode-work 2Gi pvc-691c3674-4b19-433a-8508-0130330b51cc lh-r-team-work
+          switch_vol $NS opencode-data 5Gi pvc-9ac6a683-0eaf-4b9b-8123-2aa3261079fc lh-r-team-data
+          echo "=== verify data ==="
+          kubectl -n $NS delete pod teamcheck --ignore-not-found --grace-period=0 --force >/dev/null 2>&1||true
           cat <<'YAML' | kubectl apply -f -
           apiVersion: v1
           kind: Pod
-          metadata: {name: yxcheck, namespace: opencode-yingxin}
+          metadata: {name: teamcheck, namespace: opencode-team}
           spec:
             restartPolicy: Never
             containers:
             - name: c
               image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","du -sh /work /data; echo DTOP:; ls /data|head; sleep 15"]
+              command: ["sh","-c","du -sh /work /data; sleep 12"]
               volumeMounts: [{name: w, mountPath: /work}, {name: d, mountPath: /data}]
             volumes:
             - {name: w, persistentVolumeClaim: {claimName: opencode-work}}
             - {name: d, persistentVolumeClaim: {claimName: opencode-data}}
           YAML
-          for i in $(seq 1 20); do ph=$(kubectl -n $NS get pod yxcheck -o jsonpath='{.status.phase}' 2>/dev/null||true); case "$ph" in Running|Succeeded|Failed) break;; esac; sleep 4; done
+          for i in $(seq 1 20); do ph=$(kubectl -n $NS get pod teamcheck -o jsonpath='{.status.phase}' 2>/dev/null||true); case "$ph" in Running|Succeeded|Failed) break;; esac; sleep 4; done
           sleep 6
-          echo "LH:data|$(kubectl -n $NS logs yxcheck 2>&1 | tr '\n' ';' | cut -c1-400)"
-          kubectl -n $NS delete pod yxcheck --grace-period=0 --force >/dev/null 2>&1||true
-          echo "=== scale yingxin up ==="
-          kubectl -n $NS scale deploy/opencode --replicas=1 2>&1 | tail -1
-          kubectl -n $NS rollout status deploy/opencode --timeout=300s 2>&1 | tail -1 || true
+          echo "LH:data|$(kubectl -n $NS logs teamcheck 2>&1 | tr '\n' ';' | cut -c1-300)"
+          kubectl -n $NS delete pod teamcheck --grace-period=0 --force >/dev/null 2>&1||true
+          echo "=== scale up ==="; kubectl -n $NS scale deploy/opencode --replicas=1 2>&1|tail -1; kubectl -n $NS rollout status deploy/opencode --timeout=300s 2>&1|tail -1||true
           echo "LH:pods|$(kubectl -n $NS get pods --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}')"
           echo "LH:appdata|$(kubectl -n $NS exec deploy/opencode -c opencode -- sh -c 'du -sh /workspace /root/.local/share/opencode 2>/dev/null' 2>&1 | tr '\n' ';')"
-          echo "LH:http|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H;c=H.HTTPConnection('opencode.opencode-yingxin.svc.cluster.local',4097,timeout=12);c.request('GET','/');r=c.getresponse();print(r.status)" 2>&1 | tr '\n' ' ')"
-          echo "LH:lh|$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.state}/{.status.robustness} {end}' 2>&1 | tr '\n' ' ' | cut -c1-600)"
+          echo "LH:http|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H;c=H.HTTPConnection('opencode.opencode-team.svc.cluster.local',4097,timeout=12);c.request('GET','/');r=c.getresponse();print(r.status)" 2>&1|tr '\n' ' ')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
