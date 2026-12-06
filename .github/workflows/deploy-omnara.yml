@@ -74,7 +74,7 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'cpmcstruct') }}
+        if: ${{ contains(inputs.stage, 'cpmc2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
@@ -82,28 +82,30 @@ jobs:
           set -euo pipefail
           CP=100.127.163.22
           talosctl -n $CP get mc -o yaml > /tmp/cp.yaml 2>/dev/null || true
-          echo "LH:bytes|$(wc -c </tmp/cp.yaml)"
           python3 - <<'PY'
           import yaml
-          d=yaml.safe_load(open('/tmp/cp.yaml')) or {}
-          print('TOP', list(d.keys()))
-          s=d.get('spec'); print('SPEC_TYPE', type(s).__name__)
-          if isinstance(s,str):
-              print('SPEC_STR_HEAD', s[:60])
-              try:
-                  s2=yaml.safe_load(s); print('SPEC_STR_KEYS', list(s2.keys()) if isinstance(s2,dict) else 'n/a'); s=s2
-              except Exception as e: print('parseerr',e)
-          if isinstance(s,dict):
-              m=s.get('machine',{}) or {}; c=s.get('cluster',{}) or {}
-              print('MACHINE_KEYS', list(m.keys()))
-              print('CLUSTER_KEYS', list(c.keys()))
-              print('TYPE', m.get('type'))
-              print('INSTALL', {k:('<' + type(v).__name__ + '>') for k,v in (m.get('install') or {}).items()})
-              print('INSTALL_DISK', (m.get('install') or {}).get('disk'))
-              print('NETWORK', list((m.get('network') or {}).keys()), 'hostname=', (m.get('network') or {}).get('hostname'))
-              print('KUBELET', list((m.get('kubelet') or {}).keys()), 'nodeIP=', (m.get('kubelet') or {}).get('nodeIP'))
-              print('FEATURES', list((m.get('features') or {}).keys()))
-              print('CP_ENDPOINT', (c.get('controlPlane') or {}).get('endpoint'))
+          docs=[d for d in yaml.safe_load_all(open('/tmp/cp.yaml')) if d]
+          for idx,d in enumerate(docs):
+              md=d.get('metadata',{}) or {}
+              print(f"LH:doc{idx}|id={md.get('id')}|topkeys={list(d.keys())}")
+              s=d.get('spec')
+              print(f"LH:doc{idx}_spectype|{type(s).__name__}")
+              if isinstance(s,str):
+                  try: s=yaml.safe_load(s)
+                  except Exception: pass
+              if isinstance(s,dict):
+                  m=s.get('machine',{}) or {}; c=s.get('cluster',{}) or {}
+                  if m or c:
+                      print(f"LH:doc{idx}_machinekeys|{list(m.keys())}")
+                      print(f"LH:doc{idx}_clusterkeys|{list(c.keys())}")
+                      print(f"LH:doc{idx}_type|{m.get('type')}")
+                      print(f"LH:doc{idx}_install|disk={ (m.get('install') or {}).get('disk') }")
+                      print(f"LH:doc{idx}_hostname|{(m.get('network') or {}).get('hostname')}")
+                      print(f"LH:doc{idx}_nodeip|{(m.get('kubelet') or {}).get('nodeIP')}")
+                      print(f"LH:doc{idx}_cp|{(c.get('controlPlane') or {}).get('endpoint')}")
+                      print(f"LH:doc{idx}_features|{list((m.get('features') or {}).keys())}")
+              else:
+                  print(f"LH:doc{idx}_keys|{list(s.keys()) if isinstance(s,dict) else 'n/a'}")
           PY
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
