@@ -74,25 +74,24 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'cpu') }}
+        if: ${{ contains(inputs.stage, 'regdiag') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set -uo pipefail
-          CP=100.127.163.22
-          echo "LH:nodes|$(kubectl get nodes -o wide --no-headers 2>&1 | awk '{print $1"="$6}' | tr '\n' ' ')"
-          echo "LH:ali_joined|$(kubectl get nodes --no-headers 2>&1 | grep -c 'talos-ali-sz')"
-          echo "LH:members|$(talosctl -n $CP get members 2>/dev/null | awk 'NR>1{print $1}' | sort -u | tr '\n' ' ')"
-          echo "=== kubectl top nodes ==="
-          kubectl top nodes 2>&1 | head -10 || true
-          echo "=== per-node requests vs allocatable (cpu) ==="
-          kubectl describe nodes 2>/dev/null | grep -E '^Name:|cpu ' | sed 'N;s/\n/ | /' | head -40 || true
-          echo "=== pending pods ==="
-          kubectl get pods -A --field-selector=status.phase=Pending -o wide --no-headers 2>&1 | head -20 || true
-          echo "=== pods not Running/Completed count by ns ==="
-          kubectl get pods -A --no-headers 2>/dev/null | awk '$4!="Running" && $4!="Completed"{print $1}' | sort | uniq -c | head || true
+          echo "LH:nodes|$(kubectl get nodes -o wide --no-headers 2>&1 | awk '{print $1"="$2}' | tr '\n' ' ')"
+          echo "=== ali kubelet service (via public 50000) ==="
+          talosctl -n 120.77.76.20 service kubelet 2>&1 | head -6 | sed 's/^/LH:svc|/'
+          echo "=== ali kubelet logs tail ==="
+          talosctl -n 120.77.76.20 logs kubelet 2>&1 | tail -12 | sed 's/^/LH:klog|/'
+          echo "=== CP config: any RegistryConfig / auth / username ? ==="
+          talosctl -n 100.127.163.22 get mc v1alpha1 -o yaml 2>/dev/null | grep -iE 'kind: RegistryConfig|username|RegistryAuthConfig|auth' | head | sed 's/^/LH:cpcfg|/'
+          echo "=== existing worker talos-nh6-3nd: registry auth ? ==="
+          talosctl -n talos-nh6-3nd get mc v1alpha1 -o yaml 2>/dev/null | grep -iE 'kind: RegistryConfig|username|RegistryAuthConfig' | head | sed 's/^/LH:wex|/'
+          echo "=== swr reachability from CP (anon manifest) ==="
+          timeout 15 talosctl -n 100.127.163.22 containers 2>&1 | head -3 | sed 's/^/LH:cont|/' || true
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
