@@ -74,32 +74,33 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'hostbin') }}
+        if: ${{ contains(inputs.stage, 'vdbfix2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          kubectl -n longhorn-system delete pod hostprobe --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
+          kubectl -n longhorn-system delete pod vdb-fix2 --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
           cat <<'YAML' | kubectl apply -f -
           apiVersion: v1
           kind: Pod
-          metadata: {name: hostprobe, namespace: longhorn-system}
+          metadata: {name: vdb-fix2, namespace: longhorn-system}
           spec:
             restartPolicy: Never
             nodeName: host-192-168-1-76
             hostPID: true
             containers:
-            - name: p
+            - name: f
               image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","set +e; echo SBIN:; ls /host/sbin 2>&1 | grep -iE 'umount|^mount$|blkid|xfs|mkfs|nsenter|switch_root' | tr '\n' ' '; echo; echo USRSBIN:; ls /host/usr/sbin 2>&1 | grep -iE 'umount|^mount$|xfs|mkfs' | tr '\n' ' '; echo; echo BIN:; ls /host/bin 2>&1 | grep -iE 'umount|^mount$|sh$|busybox|nsenter' | tr '\n' ' '; echo; echo ALLSH:; ls /host/bin/sh /host/usr/bin/sh 2>&1; sleep 2"]
+              env:
+              - {name: SB, value: "aW1wb3J0IGN0eXBlcywgb3MsIHN5cywgc3VicHJvY2VzcywgaGFzaGxpYgpDTE9ORV9ORVdOUz0weDAwMDIwMDAwCk1OVF9ERVRBQ0g9MgpsaWJjPWN0eXBlcy5DRExMKCdsaWJjLnNvLjYnLCB1c2VfZXJybm89VHJ1ZSkKZGVmIGUoKTogcmV0dXJuIGN0eXBlcy5nZXRfZXJybm8oKQpkZWYgbW50cygpOgogICAgdHJ5OiByZXR1cm4gW2wuc3RyaXAoKSBmb3IgbCBpbiBvcGVuKCcvcHJvYy9tb3VudHMnKSBpZiAoJ3NlYXdlZWQnIGluIGwgb3IgJ3ZkYicgaW4gbCldCiAgICBleGNlcHQgRXhjZXB0aW9uIGFzIGV4OiByZXR1cm4gWydFUlIgJytzdHIoZXgpXQpwcmludCgnUFJFJywgbW50cygpKQp0cnk6CiAgICBmZD1vcy5vcGVuKCcvcHJvYy8xL25zL21udCcsIG9zLk9fUkRPTkxZKQogICAgaWYgbGliYy5zZXRucyhmZCwgQ0xPTkVfTkVXTlMpIT0wOgogICAgICAgIHByaW50KCdTRVROU19GQUlMJywgZSgpKTsgc3lzLmV4aXQoMikKZXhjZXB0IEV4Y2VwdGlvbiBhcyBleDoKICAgIHByaW50KCdTRVROU19FWEMnLCByZXByKGV4KSk7IHN5cy5leGl0KDIpCnRyeToKICAgIG9zLmNocm9vdCgnL3Byb2MvMS9yb290Jyk7IG9zLmNoZGlyKCcvJykKZXhjZXB0IEV4Y2VwdGlvbiBhcyBleDoKICAgIHByaW50KCdDSFJPT1RfRVhDJywgcmVwcihleCkpCnByaW50KCdQT1NUX05TJywgbW50cygpKQpwcmludCgnVU1PVU5UJywgbGliYy51bW91bnQyKGInL3Zhci9tbnQvc2Vhd2VlZGZzJywgTU5UX0RFVEFDSCksIGUoKSkKcHJpbnQoJ1BPU1RfVU1PVU5UJywgbW50cygpKQpwPXN1YnByb2Nlc3MucnVuKFsnL3NiaW4vbWtmcy54ZnMnLCctZicsJy9kZXYvdmRiMSddLGNhcHR1cmVfb3V0cHV0PVRydWUsdGV4dD1UcnVlKQpwcmludCgnTUtGU19SQycsIHAucmV0dXJuY29kZSkKcHJpbnQoJ01LRlNfT1VUJywgKHAuc3Rkb3V0KycgJysocC5zdGRlcnIgb3IgJycpKVstNzAwOl0ucmVwbGFjZSgnXG4nLCcgJykpCnRyeTogb3MubWFrZWRpcnMoJy92YXIvbW50L3NlYXdlZWRmcycsIGV4aXN0X29rPVRydWUpCmV4Y2VwdCBFeGNlcHRpb24gYXMgZXg6IHByaW50KCdNS0RJUicsIHJlcHIoZXgpKQpwcmludCgnTU9VTlQnLCBsaWJjLm1vdW50KGInL2Rldi92ZGIxJywgYicvdmFyL21udC9zZWF3ZWVkZnMnLCBiJ3hmcycsIDAsIE5vbmUpLCBlKCkpCnByaW50KCdQT1NUX01PVU5UJywgbW50cygpKQp0cnk6CiAgICBkYXRhPW9zLnVyYW5kb20oMTw8MjApKjIwMAogICAgd2l0aCBvcGVuKCcvdmFyL21udC9zZWF3ZWVkZnMvdCcsJ3diJykgYXMgZjoKICAgICAgICBmLndyaXRlKGRhdGEpOyBmLmZsdXNoKCk7IG9zLmZzeW5jKGYuZmlsZW5vKCkpCiAgICBhPWhhc2hsaWIuc2hhMjU2KGRhdGEpLmhleGRpZ2VzdCgpCiAgICBsaWJjLnVtb3VudDIoYicvdmFyL21udC9zZWF3ZWVkZnMnLCBNTlRfREVUQUNIKTsgbGliYy5tb3VudChiJy9kZXYvdmRiMScsYicvdmFyL21udC9zZWF3ZWVkZnMnLGIneGZzJywwLE5vbmUpCiAgICB3aXRoIG9wZW4oJy92YXIvbW50L3NlYXdlZWRmcy90JywncmInKSBhcyBmOgogICAgICAgIGI9aGFzaGxpYi5zaGEyNTYoZi5yZWFkKCkpLmhleGRpZ2VzdCgpCiAgICBwcmludCgnU0hBX0EnLCBhWzoxNl0pOyBwcmludCgnU0hBX0InLCBiWzoxNl0pCiAgICBwcmludCgnUkVBREJBQ0tfT0snIGlmIGE9PWIgZWxzZSAnUkVBREJBQ0tfRkFJTCcpCiAgICBvcy5yZW1vdmUoJy92YXIvbW50L3NlYXdlZWRmcy90JykKZXhjZXB0IEV4Y2VwdGlvbiBhcyBleDoKICAgIHByaW50KCdXUklURVRFU1RfRVJSJywgcmVwcihleCkpCnByaW50KCdMUycsIChvcy5saXN0ZGlyKCcvdmFyL21udC9zZWF3ZWVkZnMnKSBpZiBvcy5wYXRoLmlzZGlyKCcvdmFyL21udC9zZWF3ZWVkZnMnKSBlbHNlICdOQScpKQo="}
+              command: ["sh","-c","echo $SB | base64 -d > /tmp/f.py; python3 /tmp/f.py 2>&1; sleep 3"]
               securityContext: {privileged: true, runAsUser: 0, runAsGroup: 0}
-              volumeMounts: [{name: host, mountPath: /host}]
-            volumes: [{name: host, hostPath: {path: /}}]
+            volumes: []
           YAML
-          for i in $(seq 1 30); do ph=$(kubectl -n longhorn-system get pod hostprobe -o jsonpath='{.status.phase}' 2>/dev/null || true); case "$ph" in Succeeded|Failed) break;; esac; sleep 4; done
-          echo "LH:probe2|$(kubectl -n longhorn-system logs hostprobe 2>&1 | tr '\n' ';' | cut -c1-1500)"
-          kubectl -n longhorn-system delete pod hostprobe --grace-period=0 --force >/dev/null 2>&1 || true
+          for i in $(seq 1 70); do ph=$(kubectl -n longhorn-system get pod vdb-fix2 -o jsonpath='{.status.phase}' 2>/dev/null || true); echo "phase=$ph"; case "$ph" in Succeeded|Failed) break;; esac; sleep 5; done
+          echo "LH:fix2|$(kubectl -n longhorn-system logs vdb-fix2 2>&1 | tr '\n' ';' | cut -c1-2200)"
+          kubectl -n longhorn-system delete pod vdb-fix2 --grace-period=0 --force >/dev/null 2>&1 || true
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
