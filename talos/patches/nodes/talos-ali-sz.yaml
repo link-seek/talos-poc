@@ -1,0 +1,26 @@
+# Aliyun cn-shenzhen amd64 worker: 国内公共入口边缘节点（120.77.76.20）。
+# KubeSpan 只宣告自己的 EIP；nodeIP 用阿里 VSwitch 私网段；安装盘 /dev/vda。
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: off
+hostname: talos-ali-sz
+---
+apiVersion: v1alpha1
+kind: KubeSpanEndpointsConfig
+extraAnnouncedEndpoints:
+  - 120.77.76.20:51820
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  topology.kubernetes.io/region: cn-shenzhen
+nodeIP:
+  validSubnets:
+    - 172.30.176.0/20
+---
+machine:
+  certSANs:
+    - 172.30.185.26
+    - 120.77.76.20
+    - 127.0.0.1
+    - 100.64.0.0/10
