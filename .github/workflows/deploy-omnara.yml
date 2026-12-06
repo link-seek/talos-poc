@@ -74,34 +74,14 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'infisSignup') }}
+        if: ${{ contains(inputs.stage, 'infisSignup2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set +e
-          POD="kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python -c"
-          python3 - <<'PY' > /tmp/signup_probe.py
-          import http.client as H, json
-          def call(method,path,body=None,token=None):
-              c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=25)
-              h={'Content-Type':'application/json'}
-              if token: h['Authorization']='Bearer '+token
-              c.request(method,path,body=json.dumps(body).encode() if body else None,headers=h)
-              r=c.getresponse(); return r.status, r.read().decode()
-          email='admin@talos.local'; pw='Admin#Passw0rd2026'
-          st,b=call('POST','/api/v1/auth/signup',{'email':email,'password':pw,'firstName':'admin','lastName':'ops','organizationName':'xieyucheng'})
-          print('SIGNUP',st,b[:300])
-          st,b=call('POST','/api/v1/auth/login',{'email':email,'password':pw})
-          print('LOGIN',st,b[:200])
-          tok=None
-          try: tok=json.loads(b).get('token')
-          except Exception: pass
-          if tok:
-              st,b=call('GET','/api/v2/organizations',token=tok); print('ORGS',st,b[:200])
-          PY
-          B64=$(base64 -w0 /tmp/signup_probe.py)
-          echo "LH:signup|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c "echo $B64 | base64 -d | python3 -" 2>&1 | tr '\n' ';' | cut -c1-1200)"
+          OUT=$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python3 -c "import http.client as H,json;c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=25);c.request('POST','/api/v1/auth/signup',body=json.dumps({'email':'admin@talos.local','password':'Admin#Passw0rd2026','firstName':'admin','lastName':'ops','organizationName':'xieyucheng'}).encode(),headers={'Content-Type':'application/json'});r=c.getresponse();print('SIGNUP',r.status,r.read().decode()[:300]);c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=25);c.request('POST','/api/v1/auth/login',body=json.dumps({'email':'admin@talos.local','password':'Admin#Passw0rd2026'}).encode(),headers={'Content-Type':'application/json'});r=c.getresponse();print('LOGIN',r.status,r.read().decode()[:240])" 2>&1)
+          echo "LH:out|$(echo "$OUT" | tr '\n' ';' | cut -c1-1400)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
