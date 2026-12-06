@@ -1,0 +1,101 @@
+name: cf-opencode-tunnel
+# 声明式创建/对账 opencode 三个域名的 Cloudflare Tunnel + DNS（org CF_PARENT_TOKEN）。
+# 配置源：apps/gateway/opencode-tunnel.json（多 zone/multi-host：xieyucheng.top + yingxin.net.cn）。
+# plan=只读；apply=创建/更新 tunnel 配置 + DNS CNAME→<tunnel>.cfargotunnel.com，并把 tunnel token 写入本仓 Secret OPENCODE_TUNNEL_TOKEN。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "plan | apply"
+        type: choice
+        options: [plan, apply]
+        default: plan
+permissions:
+  contents: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CF_TOKEN: ${{ secrets.CF_PARENT_TOKEN }}
+      GH_TOKEN: ${{ secrets.PROD_GH_TOKEN }}
+      ACCOUNT_ID: 47ce24ced58f17c9fb15351adcbe67d4
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: reconcile tunnel + dns
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys, urllib.parse, urllib.request, urllib.error
+          TOKEN=os.environ["CF_TOKEN"]; ACCT=os.environ["ACCOUNT_ID"]; MODE=os.environ["MODE"]
+          BASE="https://api.cloudflare.com/client/v4"
+          def api(method, path, body=None):
+              data=None if body is None else json.dumps(body).encode()
+              req=urllib.request.Request(BASE+path, data=data, method=method,
+                  headers={"Authorization":"Bearer "+TOKEN, "Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      raw=r.read(); return r.status, (json.loads(raw) if raw else {})
+              except urllib.error.HTTPError as e:
+                  raw=e.read() or b""
+                  try: return e.code, json.loads(raw)
+                  except Exception: return e.code, {"raw":raw[:300].decode('utf-8','replace')}
+          def fail(msg, resp=None):
+              print("FAIL:", msg)
+              if resp: print("  ", json.dumps(resp)[:800])
+              sys.exit(1)
+          cfg=json.load(open("apps/gateway/opencode-tunnel.json"))
+          tname=cfg["tunnel_name"]; hosts=cfg["hosts"]
+          zone_cache={}
+          def zone_id(zname):
+              if zname in zone_cache: return zone_cache[zname]
+              st,r=api("GET","/zones?name="+urllib.parse.quote(zname))
+              if st!=200 or not r.get("result"): fail("zone lookup "+zname, (st,r))
+              zid=r["result"][0]["id"]; zone_cache[zname]=zid; return zid
+          # preflight: all zones resolvable
+          for h in hosts:
+              zid=zone_id(h["zone"])
+              st,r=api("GET",f"/zones/{zid}/dns_records?name="+urllib.parse.quote(h["hostname"]))
+              cur=[(x.get("type"),x.get("content"),x.get("proxied")) for x in (r.get("result") or [])] if st==200 else f"ERR{st}"
+              print("host",h["hostname"],"zone",zid,"dns",cur)
+          st,r=api("GET",f"/accounts/{ACCT}/cfd_tunnel?is_deleted=false")
+          if st!=200: fail("tunnel list", (st,r))
+          found=[t for t in (r.get("result") or []) if t.get("name")==tname]
+          tunnel=found[0] if found else None
+          print("tunnel",tname,(tunnel or {}).get("id"), "exists" if tunnel else "missing")
+          if MODE=="plan":
+              print("PLAN: ensure tunnel",tname,"with",len(hosts),"hosts ->", [h["hostname"] for h in hosts])
+              sys.exit(0)
+          if not tunnel:
+              st,r=api("POST",f"/accounts/{ACCT}/cfd_tunnel", {"name":tname,"config_src":"cloudflare"})
+              if st not in (200,201): fail("tunnel create", (st,r))
+              tunnel=r["result"]; print("created tunnel", tunnel["id"])
+          tid=tunnel["id"]
+          ingress=[]
+          for h in hosts:
+              ingress.append({"hostname":h["hostname"],"service":h["origin"],
+                  "originRequest":{"noTLSVerify":True,"httpHostHeader":h["hostname"]}})
+          ingress.append({"service":"http_status:404"})
+          st,r=api("PUT",f"/accounts/{ACCT}/cfd_tunnel/{tid}/configurations", {"config":{"ingress":ingress}})
+          if st!=200: fail("tunnel config", (st,r))
+          print("tunnel config updated with", len(hosts), "hosts")
+          target=f"{tid}.cfargotunnel.com"
+          for h in hosts:
+              zid=zone_id(h["zone"])
+              st,r=api("GET",f"/zones/{zid}/dns_records?name="+urllib.parse.quote(h["hostname"]))
+              dns=(r.get("result") or [])
+              body={"type":"CNAME","name":h["hostname"],"content":target,"proxied":True,"ttl":1}
+              if dns:
+                  st,r=api("PATCH",f"/zones/{zid}/dns_records/{dns[0]['id']}", body)
+              else:
+                  st,r=api("POST",f"/zones/{zid}/dns_records", body)
+              if st not in (200,201): fail("dns upsert "+h["hostname"], (st,r))
+              print("dns upserted", h["hostname"], "->", target)
+          st,r=api("GET",f"/accounts/{ACCT}/cfd_tunnel/{tid}/token")
+          if st!=200 or not isinstance(r.get("result"),str): fail("tunnel token", (st,r))
+          token=r["result"]; print("::add-mask::"+token)
+          repo=os.environ.get("GITHUB_REPOSITORY","link-seek/talos-poc")
+          cp=subprocess.run(["gh","secret","set","OPENCODE_TUNNEL_TOKEN","-R",repo],input=token,text=True,capture_output=True)
+          if cp.returncode!=0: fail("gh secret set: "+(cp.stderr or cp.stdout)[:300])
+          print("OPENCODE_TUNNEL_TOKEN written to", repo, "| tunnel id:", tid)
+          PY
