@@ -74,21 +74,37 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'mcprobe') }}
+        if: ${{ contains(inputs.stage, 'wcstruct') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
-          set +e
-          CP=100.127.163.22
-          echo "=== get machineconfig ==="; talosctl -n $CP get machineconfig 2>&1 | head -3
-          echo "=== get mc -o yaml (bytes) ==="; talosctl -n $CP get mc -o yaml 2>&1 | wc -c
-          echo "=== get MachineConfig resource list ==="; talosctl -n $CP get machineconfigs 2>&1 | head -3
-          echo "=== read alt paths (bytes) ==="
-          for p in /system/state/config.yaml /system/state/config.pb /system/state/machine-config.yaml /etc/machine-config.yaml; do
-            echo -n "$p -> "; talosctl -n $CP read $p 2>&1 | wc -c
-          done
-          echo "=== talosctl version server ==="; talosctl -n $CP version 2>&1 | grep -iE 'server|tag' | head -3
+          set -euo pipefail
+          talosctl -n talos-nh6-3nd get mc -o yaml > /tmp/w.yaml 2>/dev/null || true
+          echo "LH:bytes|$(wc -c </tmp/w.yaml)"
+          python3 - <<'PY'
+          import yaml
+          d=yaml.safe_load(open('/tmp/w.yaml')) or {}
+          print('TOP', list(d.keys()))
+          s=d.get('spec')
+          print('SPEC_TYPE', type(s).__name__)
+          if isinstance(s,dict):
+              print('SPEC_KEYS', list(s.keys()))
+              m=s.get('machine',{}) or {}; c=s.get('cluster',{}) or {}
+              print('MACHINE_KEYS', list(m.keys()))
+              print('CLUSTER_KEYS', list(c.keys()))
+              print('INSTALL_DISK', (m.get('install') or {}).get('disk'))
+              print('INSTALL_IMAGE', '<set>' if (m.get('install') or {}).get('image') else None)
+              print('NETWORK', list((m.get('network') or {}).keys()))
+              print('NET_IFACES', (m.get('network') or {}).get('interfaces'))
+              print('KUBELET', list((m.get('kubelet') or {}).keys()))
+              print('NODEIP', (m.get('kubelet') or {}).get('nodeIP'))
+              print('FEATURES', list((m.get('features') or {}).keys()))
+              print('HOSTNAME', (m.get('network') or {}).get('hostname'))
+              print('CP_ENDPOINT', (c.get('controlPlane') or {}).get('endpoint'))
+          elif isinstance(s,str):
+              print('SPEC_STR_HEAD', s[:80])
+          PY
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
