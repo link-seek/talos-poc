@@ -74,28 +74,18 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'lhrevert2') }}
+        if: ${{ contains(inputs.stage, 'assess') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "=== REVERT path to /var/lib/longhorn ==="
-          kubectl -n longhorn-system patch nodes.longhorn.io host-192-168-1-76 --type=merge -p '{"spec":{"disks":{"default-disk-fb0600000000":{"path":"/var/lib/longhorn/"}}}}' 2>&1 | tail -1
-          kubectl -n longhorn-system patch settings.longhorn.io default-data-path --type=merge -p '{"value":"/var/lib/longhorn/"}' 2>&1 | tail -1
-          echo "=== restart consumers ==="
-          kubectl -n cognee-trial scale deploy/cognee --replicas=0 2>&1 | tail -1
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=0 2>&1 | tail -1; done
-          for ns in cognee-trial opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns wait --for=delete pod --all --timeout=120s 2>&1 | tail -1 || true; done
-          kubectl -n cognee-trial scale deploy/cognee --replicas=1 2>&1 | tail -1
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=1 2>&1 | tail -1; done
-          kubectl -n cognee-trial rollout status deploy/cognee --timeout=300s 2>&1 | tail -1 || true
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns rollout status deploy/opencode --timeout=300s 2>&1 | tail -1 || true; done
-          echo "LH:path|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks.default-disk-fb0600000000.path}')"
-          echo "LH:pods|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)|cognee-' | grep -v browserless | awk '{print $1"/"$2"="$3}'|tr '\n' ' ')"
-          echo "LH:cogdu|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage 2>/dev/null; ls /cognee-storage/system/databases 2>/dev/null | wc -l' 2>&1 | tr '\n' ';')"
-          echo "LH:coghealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=12); c.request('GET','/health'); r=c.getresponse(); print(r.status,r.read()[:50])" 2>&1 | tr '\n' ';')"
-          echo "LH:domains|$(for d in team-agent.xieyucheng.top opencode.xieyucheng.top opencode.yingxin.net.cn; do printf '%s=' $d; curl -s -o /dev/null -w '%{http_code} ' -m 20 https://$d/ 2>/dev/null; done)"
+          echo "LH:cog|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage 2>/dev/null; ls /cognee-storage/system/databases 2>/dev/null|wc -l' 2>&1 | tr '\n' ';')"
+          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do
+            echo "LH:$ns|$(kubectl -n $ns exec deploy/opencode -c opencode -- sh -c 'du -sh /workspace /root/.local/share/opencode 2>/dev/null' 2>&1 | tr '\n' ';')"
+          done
+          echo "LH:lhvols|$(kubectl -n longhorn-system get volumes.longhorn.io -o custom-columns=NAME:.metadata.name,STATE:.status.state,ROBUST:.status.robustness,DES:.spec.numberOfReplicas --no-headers 2>&1 | tr '\n' ';')"
+          echo "LH:lhreps|$(kubectl -n longhorn-system get replicas.longhorn.io --no-headers 2>&1 | awk '{print $1"="$3}' | tr '\n' ' ')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
