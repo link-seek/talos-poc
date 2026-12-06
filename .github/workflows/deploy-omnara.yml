@@ -74,7 +74,7 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'cogfix') }}
+        if: ${{ contains(inputs.stage, 'cogfix2') }}
         run: |
           set -euo pipefail
           kubectl apply -f apps/storage/cognee-talos.yaml 2>&1 | tail -8
