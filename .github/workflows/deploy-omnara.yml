@@ -74,26 +74,17 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'diag') }}
+        if: ${{ contains(inputs.stage, 'ck') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set -uo pipefail
-          N=120.77.76.20
-          echo "=== full kubelet service ==="
-          talosctl -n $N service kubelet 2>&1 | sed 's/^/LH:svc|/'
-          echo "=== kubelet logs ==="
-          talosctl -n $N logs kubelet 2>&1 | tail -20 | sed 's/^/LH:klog|/'
-          echo "=== cri logs (pull errors) ==="
-          talosctl -n $N logs cri 2>&1 | grep -iE 'kubelet|unauthor|401|swr|error|failed' | tail -15 | sed 's/^/LH:crilog|/'
-          echo "=== explicit image pull test ==="
-          talosctl -n $N image pull ghcr.io/siderolabs/kubelet:v1.37.1 2>&1 | tail -6 | sed 's/^/LH:pull|/'
-          echo "=== mounts (var/lib, mnt) ==="
-          talosctl -n $N get mounts 2>&1 | grep -iE 'mnt|/var/lib|NODE|kubelet' | head -15 | sed 's/^/LH:mnt|/'
-          echo "=== installed? ephemeral/state ==="
-          talosctl -n $N get disks 2>&1 | sed 's/^/LH:disk|/' | head -8
+          echo "LH:nodes|$(kubectl get nodes -o wide --no-headers 2>&1 | awk '{print $1"="$2}' | tr '\n' ' ')"
+          echo "LH:ali_ready|$(kubectl get nodes --no-headers 2>&1 | grep 'talos-ali-sz' | awk '{print $2}')"
+          echo "LH:members|$(talosctl -n 100.127.163.22 get members 2>/dev/null | awk 'NR>1{print $1}' | sort -u | tr '\n' ' ')"
+          echo "LH:ali_svc|$(talosctl -n 120.77.76.20 service kubelet 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
