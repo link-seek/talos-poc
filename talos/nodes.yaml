@@ -36,3 +36,12 @@ nodes:
   tailscale_hostname: talos-dxp-hrb
   node_cidr: 10.0.0.0/24
   cluster_endpoint: https://121.37.127.178:6443
+- name: talos-ali-sz
+  role: worker
+  arch: amd64
+  address: 172.30.185.26
+  public_ip: 120.77.76.20
+  install_disk: /dev/vda
+  tailscale_hostname: talos-ali-sz
+  node_cidr: 172.30.176.0/20
+  cluster_endpoint: https://121.37.127.178:6443
