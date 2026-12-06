@@ -74,51 +74,19 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'xyc2') }}
+        if: ${{ contains(inputs.stage, 'finalall') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          H=http://100.93.119.21
-          ns=opencode-xieyucheng
-          kubectl -n $ns scale deploy/opencode --replicas=0 2>&1 | tail -1
-          kubectl -n $ns wait --for=delete pod --all --timeout=150s 2>&1 | tail -1 || true
-          kubectl -n $ns delete pod rs-oc --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
-          cat <<'YAML' | kubectl apply -f -
-          apiVersion: v1
-          kind: Pod
-          metadata: {name: rs-oc, namespace: opencode-xieyucheng}
-          spec:
-            restartPolicy: Never
-            nodeName: host-192-168-1-76
-            securityContext: {runAsUser: 0, runAsGroup: 0}
-            containers:
-            - name: r
-              image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","sleep 1200"]
-              resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 3Gi}}
-              volumeMounts: [{name: work, mountPath: /work}, {name: data, mountPath: /data}]
-            volumes:
-            - {name: work, persistentVolumeClaim: {claimName: opencode-work}}
-            - {name: data, persistentVolumeClaim: {claimName: opencode-data}}
-          YAML
-          kubectl -n $ns wait --for=condition=Ready pod/rs-oc --timeout=180s 2>&1 | tail -1
-          kubectl -n $ns exec rs-oc -- sh -c 'rm -rf /work/* /work/.[!.]* /data/* /data/.[!.]* 2>/dev/null; echo cleaned'
-          echo "=== work ==="
-          curl -fsS $H:8112/opencode-xieyucheng-work.tgz -o /tmp/w.tgz; ls -lh /tmp/w.tgz
-          kubectl -n $ns cp /tmp/w.tgz $ns/rs-oc:/tmp/w.tgz
-          kubectl -n $ns exec rs-oc -- sh -c 'tar xzf /tmp/w.tgz -C /work --strip-components=1 --no-same-owner -m && rm -f /tmp/w.tgz && du -sh /work && echo W_DONE'
-          echo "=== data ==="
-          curl -fsS $H:8112/opencode-xieyucheng-data.tgz -o /tmp/d.tgz; ls -lh /tmp/d.tgz
-          kubectl -n $ns cp /tmp/d.tgz $ns/rs-oc:/tmp/d.tgz
-          kubectl -n $ns exec rs-oc -- sh -c 'tar xzf /tmp/d.tgz -C /data --strip-components=1 --no-same-owner -m && rm -f /tmp/d.tgz && du -sh /data && echo D_DONE'
-          echo "LH:xyc|$(kubectl -n $ns exec rs-oc -- sh -c 'du -sh /work /data; ls /data | head' 2>&1 | tr '\n' ';')"
-          kubectl -n $ns delete pod rs-oc --grace-period=0 --force >/dev/null 2>&1 || true
-          echo "=== scale up ==="
-          kubectl -n $ns scale deploy/opencode --replicas=1 2>&1 | tail -1
-          kubectl -n $ns rollout status deploy/opencode --timeout=300s 2>&1 | tail -1 || true
-          echo "LH:xyc_final|$(kubectl -n $ns exec deploy/opencode -c opencode -- sh -c 'du -sh /workspace /root/.local/share/opencode 2>/dev/null' 2>&1 | tr '\n' ';')"
+          echo "LH:pods|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)|cognee-' | grep -v browserless | awk '{print $1"/"$2"="$3}'|tr '\n' ' ')"
+          echo "LH:lhpath|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks.default-disk-fb0600000000.path}')"
+          echo "LH:lhstates|$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.state} {end}'|tr '\n' ' ')"
+          echo "LH:coghealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H;c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=10);c.request('GET','/health');r=c.getresponse();print(r.status,r.read()[:40])" 2>&1|tr '\n' ' ')"
+          BT="$(kubectl -n cognee-trial get secret cognee-broker-env -o jsonpath='{.data.BROKER_TOKENS}'|base64 -d)"; echo "::add-mask::$BT"
+          kubectl -n gateway exec deploy/litellm-prod -- env BROKER_TOKENS="$BT" PY="aW1wb3J0IG9zLGpzb24sdXJsbGliLnJlcXVlc3QKQj0iaHR0cDovL2NvZ25lZS10b2tlbi1icm9rZXIuY29nbmVlLXRyaWFsLnN2Yy5jbHVzdGVyLmxvY2FsOjg3ODciOyBDPSJodHRwOi8vY29nbmVlLmNvZ25lZS10cmlhbC5zdmMuY2x1c3Rlci5sb2NhbDo4MDAxIgp0PWpzb24ubG9hZHMob3MuZW52aXJvblsiQlJPS0VSX1RPS0VOUyJdKQpmb3IgaSBpbiBbInRlYW0iLCJ4aWV5dWNoZW5nIiwieWluZ3hpbiJdOgogICAgcj11cmxsaWIucmVxdWVzdC5SZXF1ZXN0KEIrIi90b2tlbiIsZGF0YT1qc29uLmR1bXBzKHsiaWRlbnRpdHkiOml9KS5lbmNvZGUoKSxtZXRob2Q9IlBPU1QiLGhlYWRlcnM9eyJBdXRob3JpemF0aW9uIjoiQmVhcmVyICIrdFtpXSwiY29udGVudC10eXBlIjoiYXBwbGljYXRpb24vanNvbiJ9KQogICAgaj1qc29uLmxvYWRzKHVybGxpYi5yZXF1ZXN0LnVybG9wZW4ocix0aW1lb3V0PTIwKS5yZWFkKCkpWyJ0b2tlbiJdCiAgICBycT11cmxsaWIucmVxdWVzdC5SZXF1ZXN0KEMrIi9hcGkvdjEvZGF0YXNldHMvIixoZWFkZXJzPXsiQXV0aG9yaXphdGlvbiI6IkJlYXJlciAiK2p9KQogICAgYm9keT11cmxsaWIucmVxdWVzdC51cmxvcGVuKHJxLHRpbWVvdXQ9MzApLnJlYWQoKS5kZWNvZGUoKQogICAgdHJ5OgogICAgICAgIGFycj1qc29uLmxvYWRzKGJvZHkpOyBuYW1lcz1bZC5nZXQoIm5hbWUiKSBmb3IgZCBpbiBhcnJdCiAgICAgICAgcHJpbnQoIlZ8JXN8Y291bnQ9JWR8JXMiJShpLGxlbihhcnIpLG5hbWVzKSkKICAgIGV4Y2VwdCBFeGNlcHRpb246IHByaW50KCJWfCVzfCVzIiUoaSxib2R5WzoxNTBdKSkK" sh -c 'echo "$PY"|base64 -d|python3 -' 2>&1 | grep -E '^V\||Error' || true
+          echo "LH:domains|$(for d in team-agent.xieyucheng.top opencode.xieyucheng.top opencode.yingxin.net.cn; do printf '%s=' $d; curl -s -o /dev/null -w '%{http_code} ' -m 20 https://$d/ 2>/dev/null; done)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
