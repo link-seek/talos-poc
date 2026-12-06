@@ -74,15 +74,139 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'usage') }}
+        if: ${{ contains(inputs.stage, 'infisTalos') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "LH:top|$(kubectl top nodes 2>&1 | tr '\n' ';')"
-          echo "LH:pods|$(kubectl top pods -A --sort-by=cpu --no-headers 2>&1 | head -12 | tr '\n' ';')"
-          echo "LH:alloc|$(kubectl describe node host-192-168-1-76 2>&1 | grep -A6 'Allocated resources' | tr -s ' ' | tr '\n' ';' | tail -c 320)"
+          NS=infisical
+          kubectl create ns $NS --dry-run=client -o yaml | kubectl apply -f -
+          kubectl -n gateway get secret swr-pull -o json | python3 -c "import sys,json;d=json.load(sys.stdin);d['metadata']={'name':'swr-pull','namespace':'infisical'};print(json.dumps(d))" | kubectl apply -f -
+          PW=$(openssl rand -hex 16)
+          ENC=$(openssl rand -base64 32 | tr -d '\n')
+          AUTH=$(openssl rand -base64 32 | tr -d '\n')
+          DB="postgresql://infisical:${PW}@infisical-postgres:5432/infisical"
+          kubectl -n $NS create secret generic infisical-env \
+           --from-literal=AUTH_SECRET="$AUTH" --from-literal=ENCRYPTION_KEY="$ENC" \
+           --from-literal=SITE_URL="http://infisical.$NS.svc.cluster.local:8080" \
+           --from-literal=DB_CONNECTION_URI="$DB" --from-literal=POSTGRES_USER=infisical \
+           --from-literal=POSTGRES_PASSWORD="$PW" --from-literal=POSTGRES_DB=infisical \
+           --from-literal=REDIS_URL="redis://infisical-redis:6379" \
+           --dry-run=client -o yaml | kubectl apply -f -
+          cat <<'YAML' | kubectl apply -f -
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: {name: infisical-pg, namespace: infisical}
+          spec: {accessModes: [ReadWriteOnce], storageClassName: longhorn, resources: {requests: {storage: 5Gi}}}
+          ---
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: {name: infisical-redis, namespace: infisical}
+          spec: {accessModes: [ReadWriteOnce], storageClassName: longhorn, resources: {requests: {storage: 2Gi}}}
+          YAML
+          cat <<'YAML' | kubectl apply -f -
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata: {name: infisical-postgres, namespace: infisical}
+          spec:
+            replicas: 1
+            strategy: {type: Recreate}
+            selector: {matchLabels: {app: infisical-postgres}}
+            template:
+              metadata: {labels: {app: infisical-postgres}}
+              spec:
+                imagePullSecrets: [{name: swr-pull}]
+                initContainers:
+                - name: fix-perm
+                  image: swr.cn-north-9.myhuaweicloud.com/link-seek/postgres:14-alpine
+                  command: ["sh","-c","mkdir -p /pg && chown -R postgres:postgres /pg && chmod 700 /pg"]
+                  securityContext: {runAsUser: 0}
+                  volumeMounts: [{name: pgdata, mountPath: /pg}]
+                containers:
+                - name: postgres
+                  image: swr.cn-north-9.myhuaweicloud.com/link-seek/postgres:14-alpine
+                  env: [{name: PGDATA, value: /var/lib/postgresql/data/pgdata}]
+                  envFrom: [{secretRef: {name: infisical-env}}]
+                  ports: [{containerPort: 5432}]
+                  readinessProbe: {exec: {command: [pg_isready, -U, infisical]}, initialDelaySeconds: 10, periodSeconds: 10}
+                  resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
+                  volumeMounts: [{name: pgdata, mountPath: /var/lib/postgresql/data}]
+                volumes:
+                - name: pgdata
+                  persistentVolumeClaim: {claimName: infisical-pg}
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata: {name: infisical-postgres, namespace: infisical}
+          spec: {selector: {app: infisical-postgres}, ports: [{port: 5432, targetPort: 5432}]}
+          ---
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata: {name: infisical-redis, namespace: infisical}
+          spec:
+            replicas: 1
+            strategy: {type: Recreate}
+            selector: {matchLabels: {app: infisical-redis}}
+            template:
+              metadata: {labels: {app: infisical-redis}}
+              spec:
+                imagePullSecrets: [{name: swr-pull}]
+                initContainers:
+                - name: fix-perm
+                  image: swr.cn-north-9.myhuaweicloud.com/link-seek/redis:7-alpine
+                  command: ["sh","-c","mkdir -p /data && chown -R 999:999 /data"]
+                  securityContext: {runAsUser: 0}
+                  volumeMounts: [{name: redisdata, mountPath: /data}]
+                containers:
+                - name: redis
+                  image: swr.cn-north-9.myhuaweicloud.com/link-seek/redis:7-alpine
+                  args: [redis-server, --appendonly, "yes", --maxmemory-policy, noeviction]
+                  ports: [{containerPort: 6379}]
+                  readinessProbe: {exec: {command: [redis-cli, ping]}, initialDelaySeconds: 5, periodSeconds: 10}
+                  resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {cpu: 200m, memory: 256Mi}}
+                  volumeMounts: [{name: redisdata, mountPath: /data}]
+                volumes:
+                - name: redisdata
+                  persistentVolumeClaim: {claimName: infisical-redis}
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata: {name: infisical-redis, namespace: infisical}
+          spec: {selector: {app: infisical-redis}, ports: [{port: 6379, targetPort: 6379}]}
+          ---
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata: {name: infisical, namespace: infisical}
+          spec:
+            replicas: 1
+            strategy: {type: Recreate}
+            selector: {matchLabels: {app: infisical}}
+            template:
+              metadata: {labels: {app: infisical}}
+              spec:
+                imagePullSecrets: [{name: swr-pull}]
+                containers:
+                - name: infisical
+                  image: swr.cn-north-9.myhuaweicloud.com/link-seek/infisical:latest
+                  env: [{name: NODE_ENV, value: production}, {name: ALLOW_INTERNAL_IP_CONNECTIONS, value: "true"}]
+                  envFrom: [{secretRef: {name: infisical-env}}]
+                  ports: [{containerPort: 8080}]
+                  readinessProbe: {httpGet: {path: /api/status, port: 8080}, initialDelaySeconds: 20, periodSeconds: 10, failureThreshold: 12}
+                  resources: {requests: {cpu: 10m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata: {name: infisical, namespace: infisical}
+          spec: {selector: {app: infisical}, ports: [{port: 8080, targetPort: 8080}]}
+          YAML
+          echo "=== wait rollouts ==="
+          kubectl -n $NS rollout status deploy/infisical-postgres --timeout=260s 2>&1 | tail -1 || true
+          kubectl -n $NS rollout status deploy/infisical-redis --timeout=200s 2>&1 | tail -1 || true
+          kubectl -n $NS rollout status deploy/infisical --timeout=360s 2>&1 | tail -1 || true
+          echo "LH:pods|$(kubectl -n $NS get pods -o wide --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}' | tr '\n' ' ')"
+          echo "LH:pvc|$(kubectl -n $NS get pvc --no-headers 2>&1 | awk '{print $1"="$2}' | tr '\n' ' ')"
+          echo "LH:status|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python -c "import http.client as H;c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=12);c.request('GET','/api/status');r=c.getresponse();print(r.status,r.read()[:80])" 2>&1 | tr '\n' ' ')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
