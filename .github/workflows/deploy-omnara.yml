@@ -74,21 +74,12 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'freed') }}
+        if: ${{ contains(inputs.stage, 'cdiag2') }}
         run: |
           set -euo pipefail
-          kubectl -n omnara delete deploy api worker --ignore-not-found >/dev/null 2>&1 || true
-          kubectl apply -k apps/omnara 2>&1 | tail -5
-          kubectl -n omnara rollout status deploy/api --timeout=180s 2>&1 | tail -1 || true
-          kubectl -n omnara rollout status deploy/worker --timeout=180s 2>&1 | tail -1 || true
-          kubectl apply -f apps/storage/cognee-talos.yaml 2>&1 | tail -6
-          kubectl -n cognee-trial rollout status deploy/cognee-token-broker --timeout=180s 2>&1 | tail -1 || true
-          kubectl -n cognee-trial rollout status deploy/cognee --timeout=420s 2>&1 | tail -1 || true
           echo "LH:pods|$(kubectl -n cognee-trial get pods -o wide --no-headers 2>&1 | tr '\n' ';')"
-          echo "LH:api|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=15); c.request('GET','/health'); r=c.getresponse(); print('API',r.status,r.read()[:80])" 2>&1 | tr '\n' ';')"
-          echo "LH:broker|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee-token-broker.cognee-trial.svc.cluster.local',8787,timeout=15); c.request('GET','/health'); r=c.getresponse(); print('BR',r.status,r.read()[:80])" 2>&1 | tr '\n' ';')"
-          echo "LH:node|$(kubectl describe node host-192-168-1-76 2>&1 | grep -A4 'Allocated resources' | tr '\n' ';' | tail -c 220)"
-          echo "LH:om|$(kubectl -n omnara get deploy api worker --no-headers 2>&1 | tr '\n' ';')"
+          echo "LH:brkerr|$(kubectl -n cognee-trial describe pod -l app=cognee-token-broker 2>&1 | grep -iE 'Failed|Error|pull|Back-off|manifest|unauthorized' | tail -8 | tr '\n' ';')"
+          echo "LH:cgdescr|$(kubectl -n cognee-trial describe pod -l app=cognee 2>&1 | grep -iE 'Pulling|Pulled|Failed|Error|Created|Started|Back-off' | tail -8 | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
