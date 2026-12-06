@@ -74,46 +74,23 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'ocdata') }}
+        if: ${{ contains(inputs.stage, 'ocdeploy') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
         run: |
           set -euo pipefail
-          BASE=http://100.93.119.21:8112
+          echo "=== apply opencode deployments ==="
+          kubectl apply -f apps/storage/opencode-deploy.yaml 2>&1 | tail -20
           for ns in opencode-team opencode-xieyucheng opencode-yingxin; do
-            echo "===== $ns ====="
-            kubectl -n $ns delete pod oc-restore --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
-            cat <<'YAML' | sed "s/__NS__/$ns/g" | kubectl apply -f -
-          apiVersion: v1
-          kind: Pod
-          metadata: {name: oc-restore, namespace: __NS__}
-          spec:
-            restartPolicy: Never
-            nodeSelector: {kubernetes.io/hostname: host-192-168-1-76}
-            containers:
-            - name: r
-              image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","sleep 3600"]
-              volumeMounts:
-              - {name: work, mountPath: /work}
-              - {name: data, mountPath: /data}
-            volumes:
-            - {name: work, persistentVolumeClaim: {claimName: opencode-work}}
-            - {name: data, persistentVolumeClaim: {claimName: opencode-data}}
-          YAML
-            kubectl -n $ns wait --for=condition=Ready pod/oc-restore --timeout=200s 2>&1 | tail -1
-            curl -fsS $BASE/$ns-work.tgz -o /tmp/w.tgz
-            curl -fsS $BASE/$ns-data.tgz -o /tmp/d.tgz
-            echo "downloaded: $(ls -lh /tmp/w.tgz /tmp/d.tgz | awk '{print $5,$9}' | tr '\n' ' ')"
-            kubectl -n $ns exec oc-restore -- sh -c 'rm -rf /work/* /work/.[!.]* /data/* /data/.[!.]* 2>/dev/null; echo cleaned'
-            kubectl -n $ns cp /tmp/w.tgz $ns/oc-restore:/tmp/w.tgz
-            kubectl -n $ns cp /tmp/d.tgz $ns/oc-restore:/tmp/d.tgz
-            kubectl -n $ns exec oc-restore -- sh -c 'tar xzf /tmp/w.tgz -C /work --strip-components=1 --no-same-owner -m && echo W_OK'
-            kubectl -n $ns exec oc-restore -- sh -c 'tar xzf /tmp/d.tgz -C /data --strip-components=1 --no-same-owner -m && echo D_OK'
-            echo "LH:$ns|$(kubectl -n $ns exec oc-restore -- sh -c 'echo W:; du -sh /work 2>/dev/null; echo D:; du -sh /data 2>/dev/null; echo wtop:; ls /work 2>/dev/null | head; echo dtop:; ls /data 2>/dev/null | head' 2>&1 | tr '\n' ';')"
-            kubectl -n $ns delete pod oc-restore --grace-period=0 --force >/dev/null 2>&1 || true
+            echo "=== rollout $ns ==="
+            kubectl -n $ns rollout status deploy/opencode --timeout=600s 2>&1 | tail -1 || true
           done
-          echo "LH:done|all-restored"
+          echo "LH:pods|$(kubectl get pods -A -o wide --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)' | grep -v browserless | awk '{print $1"/"$2"="$3"@"$8}' | tr '\n' ';')"
+          echo "LH:notready|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)' | grep -v browserless | awk '$3!="Running"||$2!~/\//{print $1"/"$2}' | tr '\n' ';')"
+          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do
+            echo "LH:http_$ns|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('opencode.$ns.svc.cluster.local',4097,timeout=15); c.request('GET','/'); r=c.getresponse(); print('S',r.status,r.getheader('server') or '',len(r.read()))" 2>&1 | tr '\n' ';')"
+          done
+          echo "LH:errs|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)' | grep -v browserless | awk '{print $1"/"$2}' | while read x; do ns=${x%/*}; p=${x#*/}; echo -n "$ns:"; kubectl -n $ns get pod $p -o jsonpath='{range .status.containerStatuses[*]}{.name}={.ready},{.restartCount};{end}' 2>/dev/null; echo -n ' '; done | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
