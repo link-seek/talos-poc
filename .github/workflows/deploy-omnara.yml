@@ -74,49 +74,37 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'vdbS3cog') }}
+        if: ${{ contains(inputs.stage, 'vdbS56') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          NS=cognee-trial
-          geturl(){ kubectl -n longhorn-system get backups.longhorn.io -o json 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);u=[b['status']['url'] for b in d['items'] if '$1' in b.get('status',{}).get('url','') and b['status'].get('state')=='Completed'];print(u[0] if u else '')"; }
-          VOL=pvc-04127fd4-74a8-48cf-8d5a-89087ba1afb3
-          SC=lh-r-cog-data
-          url=$(geturl "volume=$VOL"); echo "url=$url"; [ -n "$url" ] || { echo NO_URL; exit 1; }
-          cat <<YAML | kubectl apply -f - >/dev/null
-          apiVersion: storage.k8s.io/v1
-          kind: StorageClass
-          metadata: {name: $SC}
-          provisioner: driver.longhorn.io
-          allowVolumeExpansion: true
-          reclaimPolicy: Delete
-          volumeBindingMode: Immediate
-          parameters:
-            numberOfReplicas: "1"
-            diskSelector: "vdb"
-            fromBackup: "$url"
-          YAML
-          echo "=== scale cognee down ==="; kubectl -n $NS scale deploy/cognee --replicas=0 2>&1|tail -1; kubectl -n $NS wait --for=delete pod -l app=cognee --timeout=150s 2>&1|tail -1||true
-          echo "=== switch cognee-data ==="
-          kubectl -n $NS delete pvc cognee-data --ignore-not-found --timeout=90s 2>&1|tail -1||true
-          kubectl delete pv $VOL --ignore-not-found --timeout=90s 2>&1|tail -1||true
-          kubectl -n longhorn-system delete volumes.longhorn.io $VOL --ignore-not-found 2>&1|tail -1||true
-          cat <<YAML | kubectl apply -f -
-          apiVersion: v1
-          kind: PersistentVolumeClaim
-          metadata: {name: cognee-data, namespace: cognee-trial}
-          spec:
-            accessModes: [ReadWriteMany]
-            storageClassName: $SC
-            resources: {requests: {storage: 10Gi}}
-          YAML
-          for i in $(seq 1 70); do ph=$(kubectl -n $NS get pvc cognee-data -o jsonpath='{.status.phase}' 2>/dev/null||true); echo "pvc=$ph"; [ "$ph" = "Bound" ] && break; sleep 8; done
-          echo "=== scale cognee up ==="; kubectl -n $NS scale deploy/cognee --replicas=1 2>&1|tail -1; kubectl -n $NS rollout status deploy/cognee --timeout=360s 2>&1|tail -1||true
-          echo "LH:pods|$(kubectl -n $NS get pods --no-headers 2>&1 | awk '{print $1"="$2"("$3")"}' | tr '\n' ' ')"
-          echo "LH:cogdu|$(kubectl -n $NS exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage; ls /cognee-storage/system/databases|wc -l' 2>&1|tr '\n' ';')"
-          echo "LH:coghealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H;c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=12);c.request('GET','/health');r=c.getresponse();print(r.status,r.read()[:40])" 2>&1|tr '\n' ' ')"
+          N=host-192-168-1-76
+          echo "=== old-disk replica count ==="
+          OLD=$(kubectl -n longhorn-system get replicas.longhorn.io -o json 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);print(sum(1 for r in d['items'] if r['spec'].get('diskID')=='default-disk-fb0600000000'))")
+          echo "old_disk_replicas=$OLD"
+          echo "=== cleanup pilot leftovers ==="
+          kubectl -n default delete pvc pilot-restore --ignore-not-found 2>&1 | tail -1 || true
+          kubectl delete pv pvc-27fc4f31-b2d0-489e-876b-2ea657d06555 --ignore-not-found 2>&1 | tail -1 || true
+          kubectl -n longhorn-system delete volumes.longhorn.io pvc-27fc4f31-b2d0-489e-876b-2ea657d06555 --ignore-not-found 2>&1 | tail -1 || true
+          kubectl delete sc lh-pilot --ignore-not-found 2>&1 | tail -1 || true
+          echo "=== remove old disk (only if 0 replicas) ==="
+          if [ "$OLD" = "0" ]; then
+            kubectl -n longhorn-system patch nodes.longhorn.io $N --type=json -p '[{"op":"remove","path":"/spec/disks/default-disk-fb0600000000"}]' 2>&1 | tail -1
+            kubectl -n longhorn-system patch settings.longhorn.io default-data-path --type=merge -p '{"value":"/var/mnt/seaweedfs/"}' 2>&1 | tail -1
+          else
+            echo "SKIP remove: old disk still has $OLD replicas"
+          fi
+          sleep 5
+          echo "LH:disks|$(kubectl -n longhorn-system get nodes.longhorn.io $N -o jsonpath='{.spec.disks}' 2>&1 | cut -c1-400)"
+          echo "LH:datapath|$(kubectl -n longhorn-system get settings.longhorn.io default-data-path -o jsonpath='{.value}' 2>&1)"
+          echo "LH:vols|$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.state}/{.status.robustness} {end}' 2>&1 | cut -c1-700)"
+          echo "LH:repdisk|$(kubectl -n longhorn-system get replicas.longhorn.io -o json 2>&1 | python3 -c "import sys,json;d=json.load(sys.stdin);[print(r['spec'].get('volumeName'),'->',r['spec'].get('diskID')) for r in d['items']]" 2>&1 | tr '\n' ';' | cut -c1-700)"
+          echo "LH:pods|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)|cognee-' | grep -v browserless | awk '{print $1"/"$2"="$3}'|tr '\n' ' ')"
+          echo "LH:cogdu|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage;ls /cognee-storage/system/databases|wc -l' 2>&1|tr '\n' ';')"
+          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do echo "LH:$ns|$(kubectl -n $ns exec deploy/opencode -c opencode -- sh -c 'du -sh /workspace /root/.local/share/opencode 2>/dev/null' 2>&1|tr '\n' ';')"; done
+          echo "LH:domains|$(for d in team-agent.xieyucheng.top opencode.xieyucheng.top opencode.yingxin.net.cn; do printf '%s=' $d; curl -s -o /dev/null -w '%{http_code} ' -m 20 https://$d/ 2>/dev/null; done)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
