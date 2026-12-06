@@ -1,14 +1,18 @@
 name: cf-opencode-tunnel
-# 声明式创建/对账 opencode 三个域名的 Cloudflare Tunnel + DNS（org CF_PARENT_TOKEN）。
-# 配置源：apps/gateway/opencode-tunnel.json（多 zone/multi-host：xieyucheng.top + yingxin.net.cn）。
-# plan=只读；apply=创建/更新 tunnel 配置 + DNS CNAME→<tunnel>.cfargotunnel.com，并把 tunnel token 写入本仓 Secret OPENCODE_TUNNEL_TOKEN。
+# 声明式对账 opencode 三个域名的 Cloudflare Tunnel + DNS（org CF_PARENT_TOKEN）。
+# 配置源：apps/gateway/opencode-tunnel.json（multi-zone：xieyucheng.top + yingxin.net.cn）。
+# 模式：
+#   plan        只读，打印现状
+#   tunnel_only 创建/更新 tunnel 配置 + 写出 connector token（OPENCODE_TUNNEL_TOKEN），不动 DNS
+#   dns_only    仅把 DNS CNAME 指向 tunnel（假定 tunnel/connector 已就绪，最小化切流中断）
+#   apply       = tunnel_only + dns_only
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "plan | apply"
+        description: "plan | tunnel_only | dns_only | apply"
         type: choice
-        options: [plan, apply]
+        options: [plan, tunnel_only, dns_only, apply]
         default: plan
 permissions:
   contents: read
@@ -52,7 +56,6 @@ jobs:
               st,r=api("GET","/zones?name="+urllib.parse.quote(zname))
               if st!=200 or not r.get("result"): fail("zone lookup "+zname, (st,r))
               zid=r["result"][0]["id"]; zone_cache[zname]=zid; return zid
-          # preflight: all zones resolvable
           for h in hosts:
               zid=zone_id(h["zone"])
               st,r=api("GET",f"/zones/{zid}/dns_records?name="+urllib.parse.quote(h["hostname"]))
@@ -64,8 +67,7 @@ jobs:
           tunnel=found[0] if found else None
           print("tunnel",tname,(tunnel or {}).get("id"), "exists" if tunnel else "missing")
           if MODE=="plan":
-              print("PLAN: ensure tunnel",tname,"with",len(hosts),"hosts ->", [h["hostname"] for h in hosts])
-              sys.exit(0)
+              print("PLAN: ensure tunnel",tname,"with",len(hosts),"hosts ->", [h["hostname"] for h in hosts]); sys.exit(0)
           if not tunnel:
               st,r=api("POST",f"/accounts/{ACCT}/cfd_tunnel", {"name":tname,"config_src":"cloudflare"})
               if st not in (200,201): fail("tunnel create", (st,r))
@@ -79,23 +81,23 @@ jobs:
           st,r=api("PUT",f"/accounts/{ACCT}/cfd_tunnel/{tid}/configurations", {"config":{"ingress":ingress}})
           if st!=200: fail("tunnel config", (st,r))
           print("tunnel config updated with", len(hosts), "hosts")
-          target=f"{tid}.cfargotunnel.com"
-          for h in hosts:
-              zid=zone_id(h["zone"])
-              st,r=api("GET",f"/zones/{zid}/dns_records?name="+urllib.parse.quote(h["hostname"]))
-              dns=(r.get("result") or [])
-              body={"type":"CNAME","name":h["hostname"],"content":target,"proxied":True,"ttl":1}
-              if dns:
-                  st,r=api("PATCH",f"/zones/{zid}/dns_records/{dns[0]['id']}", body)
-              else:
-                  st,r=api("POST",f"/zones/{zid}/dns_records", body)
-              if st not in (200,201): fail("dns upsert "+h["hostname"], (st,r))
-              print("dns upserted", h["hostname"], "->", target)
           st,r=api("GET",f"/accounts/{ACCT}/cfd_tunnel/{tid}/token")
           if st!=200 or not isinstance(r.get("result"),str): fail("tunnel token", (st,r))
           token=r["result"]; print("::add-mask::"+token)
           repo=os.environ.get("GITHUB_REPOSITORY","link-seek/talos-poc")
           cp=subprocess.run(["gh","secret","set","OPENCODE_TUNNEL_TOKEN","-R",repo],input=token,text=True,capture_output=True)
           if cp.returncode!=0: fail("gh secret set: "+(cp.stderr or cp.stdout)[:300])
-          print("OPENCODE_TUNNEL_TOKEN written to", repo, "| tunnel id:", tid)
+          print("OPENCODE_TUNNEL_TOKEN written | tunnel id:", tid)
+          if MODE=="tunnel_only":
+              print("TUNNEL_ONLY: tunnel+token ready, DNS untouched"); sys.exit(0)
+          target=f"{tid}.cfargotunnel.com"
+          for h in hosts:
+              zid=zone_id(h["zone"])
+              st,r=api("GET",f"/zones/{zid}/dns_records?name="+urllib.parse.quote(h["hostname"]))
+              dns=(r.get("result") or [])
+              body={"type":"CNAME","name":h["hostname"],"content":target,"proxied":True,"ttl":1}
+              if dns: st,r=api("PATCH",f"/zones/{zid}/dns_records/{dns[0]['id']}", body)
+              else:   st,r=api("POST",f"/zones/{zid}/dns_records", body)
+              if st not in (200,201): fail("dns upsert "+h["hostname"], (st,r))
+              print("dns upserted", h["hostname"], "->", target)
           PY
