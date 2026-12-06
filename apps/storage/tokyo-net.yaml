@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: tokyo-net
+  namespace: gateway
+spec:
+  nodeName: talos-nh6-3nd
+  tolerations:
+  - {key: dedicated, operator: Equal, value: egress, effect: NoSchedule}
+  imagePullSecrets: [{name: swr-pull}]
+  restartPolicy: Never
+  containers:
+  - name: d
+    image: swr.cn-north-9.myhuaweicloud.com/link-seek/postgres:14-alpine
+    command:
+    - sh
+    - -c
+    - |
+      echo "== RESOLV =="; cat /etc/resolv.conf
+      echo "== DNS opencode.ai =="; getent hosts opencode.ai || echo DNS_FAIL
+      echo "== DNS api.cloudflare.com =="; getent hosts api.cloudflare.com || echo DNS_FAIL
+      echo "== WGET opencode =="; wget -T 12 -O /dev/null https://opencode.ai/zen/go/v1/models 2>&1; echo "rc=$?"
+      echo "== WGET cloudflare =="; wget -T 12 -O /dev/null https://www.cloudflare.com 2>&1; echo "rc=$?"
+      echo "== WGET google =="; wget -T 12 -O /dev/null https://www.google.com 2>&1; echo "rc=$?"
+      sleep 240
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {memory: 220Mi}
