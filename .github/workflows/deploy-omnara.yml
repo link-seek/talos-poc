@@ -74,19 +74,28 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'finalall') }}
+        if: ${{ contains(inputs.stage, 'lhobs') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "LH:pods|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)|cognee-' | grep -v browserless | awk '{print $1"/"$2"="$3}'|tr '\n' ' ')"
-          echo "LH:lhpath|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks.default-disk-fb0600000000.path}')"
-          echo "LH:lhstates|$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.state} {end}'|tr '\n' ' ')"
-          echo "LH:coghealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H;c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=10);c.request('GET','/health');r=c.getresponse();print(r.status,r.read()[:40])" 2>&1|tr '\n' ' ')"
-          BT="$(kubectl -n cognee-trial get secret cognee-broker-env -o jsonpath='{.data.BROKER_TOKENS}'|base64 -d)"; echo "::add-mask::$BT"
-          kubectl -n gateway exec deploy/litellm-prod -- env BROKER_TOKENS="$BT" PY="aW1wb3J0IG9zLGpzb24sdXJsbGliLnJlcXVlc3QKQj0iaHR0cDovL2NvZ25lZS10b2tlbi1icm9rZXIuY29nbmVlLXRyaWFsLnN2Yy5jbHVzdGVyLmxvY2FsOjg3ODciOyBDPSJodHRwOi8vY29nbmVlLmNvZ25lZS10cmlhbC5zdmMuY2x1c3Rlci5sb2NhbDo4MDAxIgp0PWpzb24ubG9hZHMob3MuZW52aXJvblsiQlJPS0VSX1RPS0VOUyJdKQpmb3IgaSBpbiBbInRlYW0iLCJ4aWV5dWNoZW5nIiwieWluZ3hpbiJdOgogICAgcj11cmxsaWIucmVxdWVzdC5SZXF1ZXN0KEIrIi90b2tlbiIsZGF0YT1qc29uLmR1bXBzKHsiaWRlbnRpdHkiOml9KS5lbmNvZGUoKSxtZXRob2Q9IlBPU1QiLGhlYWRlcnM9eyJBdXRob3JpemF0aW9uIjoiQmVhcmVyICIrdFtpXSwiY29udGVudC10eXBlIjoiYXBwbGljYXRpb24vanNvbiJ9KQogICAgaj1qc29uLmxvYWRzKHVybGxpYi5yZXF1ZXN0LnVybG9wZW4ocix0aW1lb3V0PTIwKS5yZWFkKCkpWyJ0b2tlbiJdCiAgICBycT11cmxsaWIucmVxdWVzdC5SZXF1ZXN0KEMrIi9hcGkvdjEvZGF0YXNldHMvIixoZWFkZXJzPXsiQXV0aG9yaXphdGlvbiI6IkJlYXJlciAiK2p9KQogICAgYm9keT11cmxsaWIucmVxdWVzdC51cmxvcGVuKHJxLHRpbWVvdXQ9MzApLnJlYWQoKS5kZWNvZGUoKQogICAgdHJ5OgogICAgICAgIGFycj1qc29uLmxvYWRzKGJvZHkpOyBuYW1lcz1bZC5nZXQoIm5hbWUiKSBmb3IgZCBpbiBhcnJdCiAgICAgICAgcHJpbnQoIlZ8JXN8Y291bnQ9JWR8JXMiJShpLGxlbihhcnIpLG5hbWVzKSkKICAgIGV4Y2VwdCBFeGNlcHRpb246IHByaW50KCJWfCVzfCVzIiUoaSxib2R5WzoxNTBdKSkK" sh -c 'echo "$PY"|base64 -d|python3 -' 2>&1 | grep -E '^V\||Error' || true
-          echo "LH:domains|$(for d in team-agent.xieyucheng.top opencode.xieyucheng.top opencode.yingxin.net.cn; do printf '%s=' $d; curl -s -o /dev/null -w '%{http_code} ' -m 20 https://$d/ 2>/dev/null; done)"
+          AK=$(kubectl -n opencode-team get secret opencode-team-env -o jsonpath='{.data.OBS_AK}' | base64 -d)
+          SK=$(kubectl -n opencode-team get secret opencode-team-env -o jsonpath='{.data.OBS_SK}' | base64 -d)
+          [ -n "$AK" ] && [ -n "$SK" ] && echo "creds_len ak=${#AK} sk=${#SK}"
+          kubectl -n longhorn-system create secret generic longhorn-obs-backup \
+            --from-literal=AWS_ACCESS_KEY_ID="$AK" \
+            --from-literal=AWS_SECRET_ACCESS_KEY="$SK" \
+            --from-literal=AWS_ENDPOINT="https://obs.cn-north-9.myhuaweicloud.com" \
+            --from-literal=AWS_REGION="cn-north-9" \
+            --from-literal=VIRTUAL_HOSTED_STYLE="false" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl -n longhorn-system patch settings.longhorn.io backup-target-credential-secret --type=merge -p '{"value":"longhorn-obs-backup"}' 2>&1 | tail -1
+          kubectl -n longhorn-system patch settings.longhorn.io backup-target --type=merge -p '{"value":"s3://talos-lh-mig-20261206-4f7a@cn-north-9/"}' 2>&1 | tail -1
+          sleep 25
+          echo "LH:target|$(kubectl -n longhorn-system get settings.longhorn.io backup-target -o jsonpath='{.value}' 2>&1)"
+          echo "LH:secret|$(kubectl -n longhorn-system get settings.longhorn.io backup-target-credential-secret -o jsonpath='{.value}' 2>&1)"
+          echo "LH:logs|$(kubectl -n longhorn-system logs -l app=longhorn-manager --tail=300 2>&1 | grep -iE 'backup ?target|backuptarget|s3|endpoint|credential|access denied|error' | tail -12 | tr '\n' ';' | cut -c1-1200)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
