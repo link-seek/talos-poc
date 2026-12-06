@@ -74,30 +74,31 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'btfix') }}
+        if: ${{ contains(inputs.stage, 'btchk') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
+          echo "LH:keys|$(kubectl -n longhorn-system get secret longhorn-obs-backup -o jsonpath='{range $k,$v := .data}{$k};{end}' 2>&1)"
           AK=$(kubectl -n opencode-team get secret opencode-team-env -o jsonpath='{.data.OBS_AK}' | base64 -d)
           SK=$(kubectl -n opencode-team get secret opencode-team-env -o jsonpath='{.data.OBS_SK}' | base64 -d)
           kubectl -n longhorn-system create secret generic longhorn-obs-backup \
             --from-literal=AWS_ACCESS_KEY_ID="$AK" \
             --from-literal=AWS_SECRET_ACCESS_KEY="$SK" \
+            --from-literal=AWS_ENDPOINT="https://obs.cn-north-9.myhuaweicloud.com" \
             --from-literal=AWS_ENDPOINT_URL="https://obs.cn-north-9.myhuaweicloud.com" \
+            --from-literal=AWS_ENDPOINT_URL_S3="https://obs.cn-north-9.myhuaweicloud.com" \
             --from-literal=AWS_REGION="cn-north-9" \
+            --from-literal=AWS_DEFAULT_REGION="cn-north-9" \
             --from-literal=AWS_S3_FORCE_PATH_STYLE="true" \
+            --from-literal=VIRTUAL_HOSTED_STYLE="false" \
             --dry-run=client -o yaml | kubectl apply -f -
           NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          kubectl -n longhorn-system patch backuptargets.longhorn.io default --type=merge -p "{\"spec\":{\"syncRequestedAt\":\"$NOW\"}}" 2>&1 | tail -1
-          for i in $(seq 1 12); do
-            AV=$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.available}' 2>/dev/null || true)
-            echo "try$i available=$AV"
-            [ "$AV" = "true" ] && break
-            sleep 10
-          done
-          echo "LH:status|$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.available}|{.status.conditions[0].message}' 2>&1 | cut -c1-300)"
+          kubectl -n longhorn-system patch backuptargets.longhorn.io default --type=merge -p "{\"spec\":{\"syncRequestedAt\":\"$NOW\"}}" >/dev/null 2>&1
+          for i in $(seq 1 12); do AV=$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.available}' 2>/dev/null||true); echo "try$i avail=$AV"; [ "$AV" = "true" ] && break; sleep 10; done
+          echo "LH:status|$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.available}' 2>&1)"
+          echo "LH:msg|$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.conditions[0].message}' 2>&1 | grep -oE 'error:.*|rrdns.*|RequestError.*|Sign.*|301.*|403.*' | head -1 | cut -c1-300)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
