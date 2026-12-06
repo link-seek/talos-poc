@@ -74,28 +74,46 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'ocbase') }}
+        if: ${{ contains(inputs.stage, 'ocdata') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
         run: |
           set -euo pipefail
-          echo "=== apply base (ns/pvc/cm/svc) ==="
-          kubectl apply -f apps/storage/opencode-base.yaml 2>&1 | tail -20
-          echo "=== apply per-tenant env secrets ==="
-          echo "$OCSEC" | base64 -d | kubectl apply -f - 2>&1 | tail -8
-          echo "=== copy swr-pull into each ns ==="
+          BASE=http://100.93.119.21:8112
           for ns in opencode-team opencode-xieyucheng opencode-yingxin; do
-            kubectl -n gateway get secret swr-pull -o json | python3 -c "import sys,json;d=json.load(sys.stdin);d['metadata']={'name':'swr-pull','namespace':'$ns'};print(json.dumps(d))" | kubectl apply -f - >/dev/null && echo "swr-pull -> $ns ok"
+            echo "===== $ns ====="
+            kubectl -n $ns delete pod oc-restore --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
+            cat <<'YAML' | sed "s/__NS__/$ns/g" | kubectl apply -f -
+          apiVersion: v1
+          kind: Pod
+          metadata: {name: oc-restore, namespace: __NS__}
+          spec:
+            restartPolicy: Never
+            nodeSelector: {kubernetes.io/hostname: host-192-168-1-76}
+            containers:
+            - name: r
+              image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
+              command: ["sh","-c","sleep 3600"]
+              volumeMounts:
+              - {name: work, mountPath: /work}
+              - {name: data, mountPath: /data}
+            volumes:
+            - {name: work, persistentVolumeClaim: {claimName: opencode-work}}
+            - {name: data, persistentVolumeClaim: {claimName: opencode-data}}
+          YAML
+            kubectl -n $ns wait --for=condition=Ready pod/oc-restore --timeout=200s 2>&1 | tail -1
+            curl -fsS $BASE/$ns-work.tgz -o /tmp/w.tgz
+            curl -fsS $BASE/$ns-data.tgz -o /tmp/d.tgz
+            echo "downloaded: $(ls -lh /tmp/w.tgz /tmp/d.tgz | awk '{print $5,$9}' | tr '\n' ' ')"
+            kubectl -n $ns exec oc-restore -- sh -c 'rm -rf /work/* /work/.[!.]* /data/* /data/.[!.]* 2>/dev/null; echo cleaned'
+            kubectl -n $ns cp /tmp/w.tgz $ns/oc-restore:/tmp/w.tgz
+            kubectl -n $ns cp /tmp/d.tgz $ns/oc-restore:/tmp/d.tgz
+            kubectl -n $ns exec oc-restore -- sh -c 'tar xzf /tmp/w.tgz -C /work --strip-components=1 --no-same-owner -m && echo W_OK'
+            kubectl -n $ns exec oc-restore -- sh -c 'tar xzf /tmp/d.tgz -C /data --strip-components=1 --no-same-owner -m && echo D_OK'
+            echo "LH:$ns|$(kubectl -n $ns exec oc-restore -- sh -c 'echo W:; du -sh /work 2>/dev/null; echo D:; du -sh /data 2>/dev/null; echo wtop:; ls /work 2>/dev/null | head; echo dtop:; ls /data 2>/dev/null | head' 2>&1 | tr '\n' ';')"
+            kubectl -n $ns delete pod oc-restore --grace-period=0 --force >/dev/null 2>&1 || true
           done
-          echo "=== namespaces ==="
-          kubectl get ns opencode-team opencode-xieyucheng opencode-yingxin --no-headers 2>&1
-          echo "=== PVCs (wait up to 240s) ==="
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do
-            kubectl -n $ns wait --for=jsonpath='{.status.phase}'=Bound pvc --all --timeout=240s 2>&1 | tail -2 || true
-          done
-          echo "LH:pvc|$(kubectl get pvc -A --no-headers 2>&1 | grep opencode | tr '\n' ';')"
-          echo "LH:sec|$(kubectl get secret -n opencode-team -n opencode-xieyucheng -n opencode-yingxin 2>/dev/null; for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns get secret --no-headers 2>/dev/null | grep -E 'env|swr-pull' | sed "s/^/$ns /"; done | tr '\n' ';')"
-          echo "LH:cm|$(for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns get cm --no-headers 2>/dev/null | grep entrypoint | sed "s/^/$ns /"; done | tr '\n' ';')"
+          echo "LH:done|all-restored"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
