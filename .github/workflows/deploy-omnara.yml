@@ -74,20 +74,21 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'recover_oc2') }}
+        if: ${{ contains(inputs.stage, 'xyc2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
           H=http://100.93.119.21
-          for ns in opencode-xieyucheng opencode-yingxin; do
-            echo "--- $ns (streaming) ---"
-            kubectl -n $ns delete pod rs-oc --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
-            cat <<'YAML' | sed "s/__NS__/$ns/g" | kubectl apply -f -
+          ns=opencode-xieyucheng
+          kubectl -n $ns scale deploy/opencode --replicas=0 2>&1 | tail -1
+          kubectl -n $ns wait --for=delete pod --all --timeout=150s 2>&1 | tail -1 || true
+          kubectl -n $ns delete pod rs-oc --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
+          cat <<'YAML' | kubectl apply -f -
           apiVersion: v1
           kind: Pod
-          metadata: {name: rs-oc, namespace: __NS__}
+          metadata: {name: rs-oc, namespace: opencode-xieyucheng}
           spec:
             restartPolicy: Never
             nodeName: host-192-168-1-76
@@ -95,31 +96,29 @@ jobs:
             containers:
             - name: r
               image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","sleep 900"]
-              resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 4Gi}}
+              command: ["sh","-c","sleep 1200"]
+              resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 3Gi}}
               volumeMounts: [{name: work, mountPath: /work}, {name: data, mountPath: /data}]
             volumes:
             - {name: work, persistentVolumeClaim: {claimName: opencode-work}}
             - {name: data, persistentVolumeClaim: {claimName: opencode-data}}
           YAML
-            kubectl -n $ns wait --for=condition=Ready pod/rs-oc --timeout=180s 2>&1 | tail -1
-            kubectl -n $ns exec rs-oc -- sh -c 'rm -rf /work/* /work/.[!.]* /data/* /data/.[!.]* 2>/dev/null; echo cleaned'
-            echo "stream work..."
-            curl -fsS $H:8112/$ns-work.tgz | kubectl -n $ns exec -i rs-oc -- tar xzf - -C /work --strip-components=1 --no-same-owner -m && echo W_OK
-            echo "stream data..."
-            curl -fsS $H:8112/$ns-data.tgz | kubectl -n $ns exec -i rs-oc -- tar xzf - -C /data --strip-components=1 --no-same-owner -m && echo D_OK
-            echo "LH:rs:$ns|$(kubectl -n $ns exec rs-oc -- sh -c 'du -sh /work /data /work/.git 2>/dev/null' 2>&1 | tr '\n' ';')"
-            kubectl -n $ns delete pod rs-oc --grace-period=0 --force >/dev/null 2>&1 || true
-          done
-          echo "=== scale up all ==="
-          kubectl -n cognee-trial scale deploy/cognee --replicas=1 2>&1 | tail -1
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=1 2>&1 | tail -1; done
-          kubectl -n cognee-trial rollout status deploy/cognee --timeout=300s 2>&1 | tail -1 || true
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns rollout status deploy/opencode --timeout=300s 2>&1 | tail -1 || true; done
-          echo "LH:pods|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)|cognee-' | grep -v browserless | awk '{print $1"/"$2"="$3}'|tr '\n' ' ')"
-          echo "LH:cogdu|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage; ls /cognee-storage/system/databases|wc -l' 2>&1 | tr '\n' ';')"
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do echo "LH:$ns|$(kubectl -n $ns exec deploy/opencode -c opencode -- sh -c 'du -sh /workspace /root/.local/share/opencode 2>/dev/null' 2>&1 | tr '\n' ';')"; done
-          echo "LH:domains|$(for d in team-agent.xieyucheng.top opencode.xieyucheng.top opencode.yingxin.net.cn; do printf '%s=' $d; curl -s -o /dev/null -w '%{http_code} ' -m 20 https://$d/ 2>/dev/null; done)"
+          kubectl -n $ns wait --for=condition=Ready pod/rs-oc --timeout=180s 2>&1 | tail -1
+          kubectl -n $ns exec rs-oc -- sh -c 'rm -rf /work/* /work/.[!.]* /data/* /data/.[!.]* 2>/dev/null; echo cleaned'
+          echo "=== work ==="
+          curl -fsS $H:8112/opencode-xieyucheng-work.tgz -o /tmp/w.tgz; ls -lh /tmp/w.tgz
+          kubectl -n $ns cp /tmp/w.tgz $ns/rs-oc:/tmp/w.tgz
+          kubectl -n $ns exec rs-oc -- sh -c 'tar xzf /tmp/w.tgz -C /work --strip-components=1 --no-same-owner -m && rm -f /tmp/w.tgz && du -sh /work && echo W_DONE'
+          echo "=== data ==="
+          curl -fsS $H:8112/opencode-xieyucheng-data.tgz -o /tmp/d.tgz; ls -lh /tmp/d.tgz
+          kubectl -n $ns cp /tmp/d.tgz $ns/rs-oc:/tmp/d.tgz
+          kubectl -n $ns exec rs-oc -- sh -c 'tar xzf /tmp/d.tgz -C /data --strip-components=1 --no-same-owner -m && rm -f /tmp/d.tgz && du -sh /data && echo D_DONE'
+          echo "LH:xyc|$(kubectl -n $ns exec rs-oc -- sh -c 'du -sh /work /data; ls /data | head' 2>&1 | tr '\n' ';')"
+          kubectl -n $ns delete pod rs-oc --grace-period=0 --force >/dev/null 2>&1 || true
+          echo "=== scale up ==="
+          kubectl -n $ns scale deploy/opencode --replicas=1 2>&1 | tail -1
+          kubectl -n $ns rollout status deploy/opencode --timeout=300s 2>&1 | tail -1 || true
+          echo "LH:xyc_final|$(kubectl -n $ns exec deploy/opencode -c opencode -- sh -c 'du -sh /workspace /root/.local/share/opencode 2>/dev/null' 2>&1 | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
