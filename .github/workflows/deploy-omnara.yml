@@ -74,18 +74,43 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'vdbP') }}
+        if: ${{ contains(inputs.stage, 'vdbS1') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "LH:target|$(kubectl -n longhorn-system get backuptargets.longhorn.io default -o jsonpath='{.status.available}' 2>&1)"
-          echo "LH:bk|$(kubectl -n longhorn-system get backups.longhorn.io -o json 2>&1 | python3 -c "import sys,json;d=json.load(sys.stdin);[print(b['metadata']['name'],'|',b.get('status',{}).get('state'),'|',b.get('status',{}).get('url')) for b in d['items']]" 2>&1 | tr '\n' ';' | cut -c1-1800)"
-          echo "LH:uv|$(talosctl -e 100.127.163.22 -n 100.127.163.22 get volumestatus u-seaweedfs -o jsonpath='{.spec.phase}' 2>&1)"
-          echo "LH:disks|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks}' 2>&1 | cut -c1-400)"
-          echo "LH:cog|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage; ls /cognee-storage/system/databases|wc -l' 2>&1 | tr '\n' ';')"
-          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do echo "LH:$ns|$(kubectl -n $ns exec deploy/opencode -c opencode -- sh -c 'du -sh /workspace /root/.local/share/opencode 2>/dev/null' 2>&1 | tr '\n' ';')"; done
+          echo "=== clean leftover copy junk on vdb ==="
+          kubectl -n longhorn-system delete pod vdbclean --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
+          cat <<'YAML' | kubectl apply -f -
+          apiVersion: v1
+          kind: Pod
+          metadata: {name: vdbclean, namespace: longhorn-system}
+          spec:
+            restartPolicy: Never
+            nodeName: host-192-168-1-76
+            containers:
+            - name: c
+              image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
+              command: ["sh","-c","rm -rf /sea/* /sea/.[!.]* 2>/dev/null; sync; echo CLEANED; ls -la /sea; df -h /sea"]
+              securityContext: {privileged: true, runAsUser: 0, runAsGroup: 0}
+              volumeMounts: [{name: sea, mountPath: /sea}]
+            volumes: [{name: sea, hostPath: {path: /var/mnt/seaweedfs}}]
+          YAML
+          for i in $(seq 1 30); do ph=$(kubectl -n longhorn-system get pod vdbclean -o jsonpath='{.status.phase}' 2>/dev/null||true); case "$ph" in Succeeded|Failed) break;; esac; sleep 4; done
+          echo "LH:clean|$(kubectl -n longhorn-system logs vdbclean 2>&1 | tr '\n' ';' | cut -c1-500)"
+          kubectl -n longhorn-system delete pod vdbclean --grace-period=0 --force >/dev/null 2>&1 || true
+          echo "=== add vdb as new longhorn disk ==="
+          kubectl -n longhorn-system patch nodes.longhorn.io host-192-168-1-76 --type=merge -p '{"spec":{"disks":{"vdb":{"path":"/var/mnt/seaweedfs","allowScheduling":true,"tags":["vdb"],"diskType":"filesystem","storageReserved":10737418240}}}}' 2>&1 | tail -1
+          for i in $(seq 1 20); do
+            DS=$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.status.diskStatus.vdb}' 2>/dev/null||true)
+            echo "try$i vdb_status=${DS:0:120}"
+            echo "$DS" | grep -q '"type":"Ready","status":"True"' && echo "$DS" | grep -q '"type":"Schedulable","status":"True"' && break
+            sleep 8
+          done
+          echo "LH:disks|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks}' 2>&1 | cut -c1-500)"
+          echo "LH:vdbmax|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o json 2>&1 | python3 -c "import sys,json;d=json.load(sys.stdin);v=d['status']['diskStatus'].get('vdb',{});print('max',v.get('storageMaximum'),'avail',v.get('storageAvailable'),'sched',v.get('storageScheduled'))" 2>&1)"
+          echo "LH:vols|$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.state}/{.status.robustness} {end}' 2>&1 | cut -c1-500)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
