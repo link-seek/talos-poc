@@ -74,15 +74,20 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'talosnodes') }}
+        if: ${{ contains(inputs.stage, 'aliudprobe') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "LH:nodes|$(kubectl get nodes -o wide --no-headers 2>&1 | awk '{print $1"="$6" "$3}' | tr '\n' ' ')"
-          echo "LH:members|$(talosctl -n 100.127.163.22 get members 2>&1 | tr '\n' ' ' | cut -c1-400)"
-          echo "LH:mc_keys|$(talosctl -n 100.127.163.22 read /system/state/config.yaml 2>/dev/null | grep -E '^(machine|cluster):|^  (type|token|ca|secret|id|clusterName|controlPlane):' | head -20 | tr '\n' ';' | cut -c1-500)"
+          CP=100.127.163.22
+          echo "LH:members|$(talosctl -n $CP get members -o yaml 2>/dev/null | grep -iE 'hostname:|machinetype:|addresses:|- [0-9]' | head -40 | tr '\n' ';' | cut -c1-900)"
+          echo "=== try talosctl read config from workers (byte counts only) ==="
+          for NODE in talos-dxp-hrb talos-edk-lpt talos-nh6-3nd; do
+            C=$(talosctl -n $NODE read /system/state/config.yaml 2>/dev/null | wc -c || echo 0)
+            echo "LH:read:$NODE|bytes=$C"
+          done
+          echo "LH:cpcfg|bytes=$(talosctl -n $CP read /system/state/config.yaml 2>/dev/null | wc -c || echo 0)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
