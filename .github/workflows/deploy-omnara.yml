@@ -74,67 +74,28 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'lhmigrate2') }}
+        if: ${{ contains(inputs.stage, 'lhrevert2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "=== 0) precheck vdb fs ==="
-          echo "LH:pre|$(talosctl -e 100.127.163.22 -n 100.127.163.22 get volumestatus u-seaweedfs -o jsonpath='{.spec.phase}' 2>&1);$(talosctl -e 100.127.163.22 -n 100.127.163.22 get mounts 2>&1 | grep seaweed | tr '\n' ' ')"
-          echo "=== 1) scale down longhorn consumers ==="
+          echo "=== REVERT path to /var/lib/longhorn ==="
+          kubectl -n longhorn-system patch nodes.longhorn.io host-192-168-1-76 --type=merge -p '{"spec":{"disks":{"default-disk-fb0600000000":{"path":"/var/lib/longhorn/"}}}}' 2>&1 | tail -1
+          kubectl -n longhorn-system patch settings.longhorn.io default-data-path --type=merge -p '{"value":"/var/lib/longhorn/"}' 2>&1 | tail -1
+          echo "=== restart consumers ==="
           kubectl -n cognee-trial scale deploy/cognee --replicas=0 2>&1 | tail -1
           for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=0 2>&1 | tail -1; done
-          for ns in cognee-trial opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns wait --for=delete pod --all --timeout=150s 2>&1 | tail -1 || true; done
-          echo "=== 2) wait detached ==="
-          for i in $(seq 1 40); do
-            ATT=$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.status.state}{"\n"}{end}' 2>/dev/null | grep -vc detached || true)
-            echo "attached=$ATT"; [ "$ATT" = "0" ] && break; sleep 6
-          done
-          echo "=== 3) copy data (abort on fail) ==="
-          kubectl -n longhorn-system delete pod lh-copy --ignore-not-found --grace-period=0 --force >/dev/null 2>&1 || true
-          cat <<'YAML' | kubectl apply -f -
-          apiVersion: v1
-          kind: Pod
-          metadata: {name: lh-copy, namespace: longhorn-system}
-          spec:
-            restartPolicy: Never
-            nodeName: host-192-168-1-76
-            containers:
-            - name: c
-              image: swr.cn-north-9.myhuaweicloud.com/link-seek/cognee-mcp-trial@sha256:5e6d33f5159b3fa4dd81aca21882d30bb1d0a684331578a9ae58a3bc76ff50ae
-              command: ["sh","-c","set -e; echo SRC:; du -sh /src; cp -a /src/. /dst/; sync; echo DST:; du -sh /dst; echo TOP:; ls -A /dst; echo CFG:; cat /dst/longhorn-disk.cfg 2>/dev/null; echo COPIED"]
-              securityContext: {runAsUser: 0, runAsGroup: 0}
-              volumeMounts: [{name: src, mountPath: /src}, {name: dst, mountPath: /dst}]
-            volumes:
-            - {name: src, hostPath: {path: /var/lib/longhorn}}
-            - {name: dst, hostPath: {path: /var/mnt/seaweedfs}}
-          YAML
-          CPH=""
-          for i in $(seq 1 80); do CPH=$(kubectl -n longhorn-system get pod lh-copy -o jsonpath='{.status.phase}' 2>/dev/null||true); echo "copy=$CPH"; case "$CPH" in Succeeded|Failed) break;; esac; sleep 6; done
-          echo "LH:copy|$(kubectl -n longhorn-system logs lh-copy 2>&1 | tr '\n' ';' | cut -c1-800)"
-          if [ "$CPH" != "Succeeded" ]; then
-            echo "COPY_FAILED -> rollback (scale up, keep old path)"
-            kubectl -n longhorn-system delete pod lh-copy --grace-period=0 --force >/dev/null 2>&1 || true
-            kubectl -n cognee-trial scale deploy/cognee --replicas=1 >/dev/null 2>&1
-            for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=1 >/dev/null 2>&1; done
-            echo "LH:aborted|copy-failed"
-            exit 0
-          fi
-          kubectl -n longhorn-system delete pod lh-copy --grace-period=0 --force >/dev/null 2>&1 || true
-          echo "=== 4) repoint longhorn to vdb ==="
-          kubectl -n longhorn-system patch nodes.longhorn.io host-192-168-1-76 --type=merge -p '{"spec":{"disks":{"default-disk-fb0600000000":{"path":"/var/mnt/seaweedfs/"}}}}' 2>&1 | tail -1
-          kubectl -n longhorn-system patch settings.longhorn.io default-data-path --type=merge -p '{"value":"/var/mnt/seaweedfs/"}' 2>&1 | tail -1
-          echo "LH:path|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks.default-disk-fb0600000000.path}' 2>&1)"
-          echo "=== 5) scale up ==="
+          for ns in cognee-trial opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns wait --for=delete pod --all --timeout=120s 2>&1 | tail -1 || true; done
           kubectl -n cognee-trial scale deploy/cognee --replicas=1 2>&1 | tail -1
           for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns scale deploy/opencode --replicas=1 2>&1 | tail -1; done
           kubectl -n cognee-trial rollout status deploy/cognee --timeout=300s 2>&1 | tail -1 || true
           for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns rollout status deploy/opencode --timeout=300s 2>&1 | tail -1 || true; done
+          echo "LH:path|$(kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{.spec.disks.default-disk-fb0600000000.path}')"
           echo "LH:pods|$(kubectl get pods -A --no-headers 2>&1 | grep -E 'opencode-(team|xieyucheng|yingxin)|cognee-' | grep -v browserless | awk '{print $1"/"$2"="$3}'|tr '\n' ' ')"
-          echo "LH:states|$(kubectl -n longhorn-system get volumes.longhorn.io -o jsonpath='{range .items[*]}{.metadata.name}={.status.state}/{.status.robustness} {end}' 2>&1 | tr '\n' ' ')"
-          echo "LH:cogdu|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage; ls /cognee-storage/system/databases|wc -l' 2>&1 | tr '\n' ';')"
+          echo "LH:cogdu|$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- sh -c 'du -sh /cognee-storage 2>/dev/null; ls /cognee-storage/system/databases 2>/dev/null | wc -l' 2>&1 | tr '\n' ';')"
           echo "LH:coghealth|$(kubectl -n gateway exec deploy/litellm-prod -- python -c "import http.client as H; c=H.HTTPConnection('cognee.cognee-trial.svc.cluster.local',8001,timeout=12); c.request('GET','/health'); r=c.getresponse(); print(r.status,r.read()[:50])" 2>&1 | tr '\n' ';')"
+          echo "LH:domains|$(for d in team-agent.xieyucheng.top opencode.xieyucheng.top opencode.yingxin.net.cn; do printf '%s=' $d; curl -s -o /dev/null -w '%{http_code} ' -m 20 https://$d/ 2>/dev/null; done)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
