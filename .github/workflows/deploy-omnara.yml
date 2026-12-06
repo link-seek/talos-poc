@@ -74,23 +74,21 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'talosinfo') }}
+        if: ${{ contains(inputs.stage, 'talosinfo2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
           N=100.127.163.22
-          echo "=== talos client/server version ==="; talosctl version --client 2>&1 | head -2; talosctl -e $N -n $N version 2>&1 | grep -E 'Tag|Client|Server' | head -4
-          echo "=== block devices ==="; talosctl -e $N -n $N get blockdevices -o yaml 2>&1 | grep -E 'device:|name:|size:|type:|busPath:|wwid:|serial:' | head -60 || true
-          echo "=== disks (discovery) ==="; talosctl -e $N -n $N get disks -o yaml 2>&1 | grep -E 'device:|size:|model:|rotational|transport|wwid' | head -40 || true
-          echo "=== volumeconfig/volumestatus ==="; talosctl -e $N -n $N get volumeconfig -o yaml 2>&1 | head -40 || true; talosctl -e $N -n $N get volumestatus 2>&1 | head -20 || true
-          echo "=== mounts ==="; talosctl -e $N -n $N get mounts 2>&1 | head -20 || true
-          echo "=== longhorn ds/deploy ==="; kubectl -n longhorn-system get ds,deploy --no-headers 2>&1 | head
-          echo "=== longhorn default-data-path setting ==="; kubectl -n longhorn-system get settings.longhorn.io default-data-path -o jsonpath='{.value}' 2>&1; echo
-          echo "=== longhorn node disks (path/allowScheduling/storageMaximum) ==="; kubectl -n longhorn-system get nodes.longhorn.io -o json 2>&1 | python3 -c "import sys,json; d=json.load(sys.stdin); [ (print(n['metadata']['name']), [print('   ',dn, v.get('path'), 'allow=',v.get('allowScheduling'),'max=',v.get('storageMaximum')) for dn,v in n.get('spec',{}).get('disks',{}).items()]) for n in d['items']]" 2>&1 | head -30
-          echo "=== PVs ==="; kubectl get pv -o custom-columns=NAME:.metadata.name,CAP:.spec.capacity.storage,SC:.spec.storageClassName,CLAIM:.spec.claimRef.namespace/.spec.claimRef.name 2>&1 | head -30
-          echo "=== longhorn pods on .76 ==="; kubectl -n longhorn-system get pods -o wide --no-headers 2>&1 | awk '{print $1,$3,$7}' | head
+          echo "===DISKS==="; talosctl -e $N -n $N get disks 2>&1
+          echo "===BLOCKDEVICES==="; talosctl -e $N -n $N get blockdevices 2>&1
+          echo "===MOUNTS==="; talosctl -e $N -n $N get mounts 2>&1
+          echo "===VOLUMECONFIG==="; talosctl -e $N -n $N get volumeconfig 2>&1
+          echo "===VOLUMESTATUS==="; talosctl -e $N -n $N get volumestatus 2>&1
+          echo "===LH-NODE-DISKS==="; kubectl -n longhorn-system get nodes.longhorn.io -o json 2>&1 | python3 -c "import sys,json;d=json.load(sys.stdin);[print(n['metadata']['name'],k,v.get('path'),'allow',v.get('allowScheduling'),'max',v.get('storageMaximum'),'cur',v.get('storageAvailable')) for n in d['items'] for k,v in n.get('spec',{}).get('disks',{}).items()]"
+          echo "===LH-DATAPATH==="; kubectl -n longhorn-system get settings.longhorn.io default-data-path -o jsonpath='{.value}' 2>&1; echo
+          echo "===PV==="; kubectl get pv --no-headers 2>&1 | awk '{print $1,$2,$5,$6}'
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
