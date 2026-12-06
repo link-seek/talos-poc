@@ -74,12 +74,28 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'cverify') }}
+        if: ${{ contains(inputs.stage, 'ocbase') }}
+        env:
+          OCSEC: ${{ secrets.OC_SECRETS_B64 }}
         run: |
           set -euo pipefail
-          BT="$(kubectl -n cognee-trial get secret cognee-broker-env -o jsonpath='{.data.BROKER_TOKENS}' | base64 -d)"
-          echo "::add-mask::$BT"
-          kubectl -n gateway exec deploy/litellm-prod -- env BROKER_TOKENS="$BT" PY="aW1wb3J0IG9zLCBqc29uLCB1cmxsaWIucmVxdWVzdCwgdXJsbGliLmVycm9yCkJST0tFUj0iaHR0cDovL2NvZ25lZS10b2tlbi1icm9rZXIuY29nbmVlLXRyaWFsLnN2Yy5jbHVzdGVyLmxvY2FsOjg3ODciCkNPR05FRT0iaHR0cDovL2NvZ25lZS5jb2duZWUtdHJpYWwuc3ZjLmNsdXN0ZXIubG9jYWw6ODAwMSIKdG9rZW5zPWpzb24ubG9hZHMob3MuZW52aXJvblsiQlJPS0VSX1RPS0VOUyJdKQpkZWYgcG9zdF90b2tlbihpZGVudCk6CiAgICByZXE9dXJsbGliLnJlcXVlc3QuUmVxdWVzdChCUk9LRVIrIi90b2tlbiIsZGF0YT1qc29uLmR1bXBzKHsiaWRlbnRpdHkiOmlkZW50fSkuZW5jb2RlKCksCiAgICAgICAgbWV0aG9kPSJQT1NUIixoZWFkZXJzPXsiQXV0aG9yaXphdGlvbiI6IkJlYXJlciAiK3Rva2Vuc1tpZGVudF0sImNvbnRlbnQtdHlwZSI6ImFwcGxpY2F0aW9uL2pzb24ifSkKICAgIHdpdGggdXJsbGliLnJlcXVlc3QudXJsb3BlbihyZXEsdGltZW91dD0yMCkgYXMgcjoKICAgICAgICByZXR1cm4ganNvbi5sb2FkcyhyLnJlYWQoKSlbInRva2VuIl0KZGVmIGdldChwYXRoLHRva2VuKToKICAgIHJlcT11cmxsaWIucmVxdWVzdC5SZXF1ZXN0KENPR05FRStwYXRoLGhlYWRlcnM9eyJBdXRob3JpemF0aW9uIjoiQmVhcmVyICIrdG9rZW59KQogICAgd2l0aCB1cmxsaWIucmVxdWVzdC51cmxvcGVuKHJlcSx0aW1lb3V0PTMwKSBhcyByOgogICAgICAgIHJldHVybiByLnN0YXR1cywgci5yZWFkKCkuZGVjb2RlKCkKZm9yIGlkZW50IGluIFsidGVhbSIsInhpZXl1Y2hlbmciLCJ5aW5neGluIl06CiAgICB0cnk6CiAgICAgICAgand0PXBvc3RfdG9rZW4oaWRlbnQpCiAgICBleGNlcHQgdXJsbGliLmVycm9yLkhUVFBFcnJvciBhcyBlOgogICAgICAgIHByaW50KGYiVnx7aWRlbnR9fFRPS0VOX0hUVFBfe2UuY29kZX18e2UucmVhZCgpWzoxMjBdfSIpOyBjb250aW51ZQogICAgZXhjZXB0IEV4Y2VwdGlvbiBhcyBlOgogICAgICAgIHByaW50KGYiVnx7aWRlbnR9fFRPS0VOX0ZBSUx8e2V9Iik7IGNvbnRpbnVlCiAgICBnb3Q9RmFsc2UKICAgIGZvciBlcCBpbiBbIi9hcGkvdjEvZGF0YXNldHMvIiwiL2FwaS92MS9kYXRhc2V0cyJdOgogICAgICAgIHRyeToKICAgICAgICAgICAgc3QsYm9keT1nZXQoZXAsand0KQogICAgICAgICAgICB0cnk6CiAgICAgICAgICAgICAgICBqPWpzb24ubG9hZHMoYm9keSkKICAgICAgICAgICAgICAgIGlmIGlzaW5zdGFuY2UoaixsaXN0KToKICAgICAgICAgICAgICAgICAgICBuYW1lcz1bZC5nZXQoIm5hbWUiKSBvciBkLmdldCgiaWQiKSBmb3IgZCBpbiBqIGlmIGlzaW5zdGFuY2UoZCxkaWN0KV0KICAgICAgICAgICAgICAgICAgICBwcmludChmIlZ8e2lkZW50fXx7ZXB9fHtzdH18Y291bnQ9e2xlbihqKX18bmFtZXM9e25hbWVzfSIpCiAgICAgICAgICAgICAgICBlbHNlOgogICAgICAgICAgICAgICAgICAgIHByaW50KGYiVnx7aWRlbnR9fHtlcH18e3N0fXx7Ym9keVs6MjAwXX0iKQogICAgICAgICAgICBleGNlcHQgRXhjZXB0aW9uOgogICAgICAgICAgICAgICAgcHJpbnQoZiJWfHtpZGVudH18e2VwfXx7c3R9fHtib2R5WzoyMDBdfSIpCiAgICAgICAgICAgIGdvdD1UcnVlOyBicmVhawogICAgICAgIGV4Y2VwdCB1cmxsaWIuZXJyb3IuSFRUUEVycm9yIGFzIGU6CiAgICAgICAgICAgIHByaW50KGYiVnx7aWRlbnR9fHtlcH18SFRUUF97ZS5jb2RlfXx7ZS5yZWFkKClbOjEyMF19IikKICAgICAgICBleGNlcHQgRXhjZXB0aW9uIGFzIGU6CiAgICAgICAgICAgIHByaW50KGYiVnx7aWRlbnR9fHtlcH18RVJSfHtlfSIpCg==" sh -c 'echo "$PY" | base64 -d | python3 -' 2>&1 | grep -E '^V\||Error|Traceback' || true
+          echo "=== apply base (ns/pvc/cm/svc) ==="
+          kubectl apply -f apps/storage/opencode-base.yaml 2>&1 | tail -20
+          echo "=== apply per-tenant env secrets ==="
+          echo "$OCSEC" | base64 -d | kubectl apply -f - 2>&1 | tail -8
+          echo "=== copy swr-pull into each ns ==="
+          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do
+            kubectl -n gateway get secret swr-pull -o json | python3 -c "import sys,json;d=json.load(sys.stdin);d['metadata']={'name':'swr-pull','namespace':'$ns'};print(json.dumps(d))" | kubectl apply -f - >/dev/null && echo "swr-pull -> $ns ok"
+          done
+          echo "=== namespaces ==="
+          kubectl get ns opencode-team opencode-xieyucheng opencode-yingxin --no-headers 2>&1
+          echo "=== PVCs (wait up to 240s) ==="
+          for ns in opencode-team opencode-xieyucheng opencode-yingxin; do
+            kubectl -n $ns wait --for=jsonpath='{.status.phase}'=Bound pvc --all --timeout=240s 2>&1 | tail -2 || true
+          done
+          echo "LH:pvc|$(kubectl get pvc -A --no-headers 2>&1 | grep opencode | tr '\n' ';')"
+          echo "LH:sec|$(kubectl get secret -n opencode-team -n opencode-xieyucheng -n opencode-yingxin 2>/dev/null; for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns get secret --no-headers 2>/dev/null | grep -E 'env|swr-pull' | sed "s/^/$ns /"; done | tr '\n' ';')"
+          echo "LH:cm|$(for ns in opencode-team opencode-xieyucheng opencode-yingxin; do kubectl -n $ns get cm --no-headers 2>/dev/null | grep entrypoint | sed "s/^/$ns /"; done | tr '\n' ';')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
