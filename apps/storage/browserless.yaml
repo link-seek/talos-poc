@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: browserless
+  namespace: gateway
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: browserless}}
+  template:
+    metadata: {labels: {app: browserless}}
+    spec:
+      nodeName: host-192-168-1-76
+      imagePullSecrets: [{name: swr-pull}]
+      containers:
+      - name: browserless
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/browserless-chrome-cjk@sha256:d9040011a12b23af21637e21be2b22e6ba144ad4b5f458dbc803a367aca9e92d
+        ports: [{name: http, containerPort: 3000}]
+        env:
+        - {name: HOST, value: "0.0.0.0"}
+        - {name: EXTERNAL, value: "http://browserless.gateway.svc.cluster.local:3000"}
+        - {name: CONCURRENT, value: "20"}
+        - {name: QUEUED, value: "20"}
+        - {name: TIMEOUT, value: "600000"}
+        - {name: HEALTH, value: "true"}
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {memory: 2Gi}
+        volumeMounts: [{name: dshm, mountPath: /dev/shm}]
+        readinessProbe: {httpGet: {path: /, port: 3000}, initialDelaySeconds: 10, periodSeconds: 10, failureThreshold: 6}
+      volumes:
+      - name: dshm
+        emptyDir: {medium: Memory, sizeLimit: 1Gi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: browserless, namespace: gateway}
+spec:
+  selector: {app: browserless}
+  ports: [{name: http, port: 3000, targetPort: 3000}]
