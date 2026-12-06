@@ -108,7 +108,7 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
           resources:
-            requests: {cpu: 500m, memory: 1Gi}
+            requests: {cpu: 100m, memory: 1Gi}
             limits: {cpu: 2000m, memory: 4Gi}
       volumes:
         - name: memory
@@ -172,7 +172,7 @@ spec:
           volumeMounts:
             - {name: memory, mountPath: /var/lib/omnara/memory}
           resources:
-            requests: {cpu: 500m, memory: 1Gi}
+            requests: {cpu: 100m, memory: 1Gi}
             limits: {cpu: 4000m, memory: 8Gi}
       volumes:
         - name: memory
