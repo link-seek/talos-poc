@@ -74,15 +74,15 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'lhsettings') }}
+        if: ${{ contains(inputs.stage, 'lhsettings2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set -euo pipefail
-          echo "LH:version|$(kubectl -n longhorn-system get deploy longhorn-manager -o jsonpath='{.spec.template.spec.containers[0].image}' 2>&1)"
-          echo "LH:settings|$(kubectl -n longhorn-system get settings.longhorn.io --no-headers 2>&1 | awk '{print $1}' | grep -iE 'backup|replica|default-data' | tr '\n' ' ')"
-          echo "LH:allcount|$(kubectl -n longhorn-system get settings.longhorn.io --no-headers 2>&1 | wc -l)"
+          echo "VER|$(kubectl -n longhorn-system get ds longhorn-manager -o jsonpath='{.spec.template.spec.containers[0].image}' 2>&1)"
+          echo "TARGETS|$(kubectl -n longhorn-system get settings.longhorn.io -o name 2>&1 | grep -iE 'target' | tr '\n' ' ')"
+          echo "BT|$(kubectl -n longhorn-system get settings.longhorn.io backup-target -o jsonpath='{.value}' 2>&1)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
