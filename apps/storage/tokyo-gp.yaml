@@ -13,6 +13,10 @@ spec:
       tolerations:
       - {key: dedicated, operator: Equal, value: egress, effect: NoSchedule}
       imagePullSecrets: [{name: swr-pull}]
+      dnsPolicy: None
+      dnsConfig:
+        nameservers: ["1.1.1.1", "8.8.8.8"]
+        options: [{name: ndots, value: "2"}]
       containers:
       - name: proxy
         image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-go-policy@sha256:60d9d1921facd206e499669d5aed55ff253f87eb524619c99dc40526d71f55da
