@@ -74,14 +74,21 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'infisSignup2') }}
+        if: ${{ contains(inputs.stage, 'infisRoutes') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
         run: |
           set +e
-          OUT=$(kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python3 -c "import http.client as H,json;c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=25);c.request('POST','/api/v1/auth/signup',body=json.dumps({'email':'admin@talos.local','password':'Admin#Passw0rd2026','firstName':'admin','lastName':'ops','organizationName':'xieyucheng'}).encode(),headers={'Content-Type':'application/json'});r=c.getresponse();print('SIGNUP',r.status,r.read().decode()[:300]);c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=25);c.request('POST','/api/v1/auth/login',body=json.dumps({'email':'admin@talos.local','password':'Admin#Passw0rd2026'}).encode(),headers={'Content-Type':'application/json'});r=c.getresponse();print('LOGIN',r.status,r.read().decode()[:240])" 2>&1)
-          echo "LH:out|$(echo "$OUT" | tr '\n' ';' | cut -c1-1400)"
+          kubectl -n cognee-trial exec deploy/cognee -c cognee-api -- python3 -c "import http.client as H
+          paths=[('POST','/api/v1/auth/login'),('POST','/api/v2/auth/login'),('POST','/api/v3/auth/login'),('POST','/api/v1/admin/bootstrap'),('POST','/api/v1/auth/signup'),('POST','/api/v3/signup'),('GET','/api/v1/openapi.json'),('GET','/api/docs'),('GET','/api/status')]
+          for m,p in paths:
+              try:
+                  c=H.HTTPConnection('infisical.infisical.svc.cluster.local',8080,timeout=8)
+                  c.request(m,p,body=b'{}' if m=='POST' else None,headers={'Content-Type':'application/json'})
+                  r=c.getresponse(); print(m,p,r.status)
+              except Exception as e: print(m,p,'ERR',e)
+          " 2>&1 | tail -20
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
