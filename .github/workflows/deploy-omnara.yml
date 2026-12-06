@@ -11,6 +11,14 @@ on:
         type: choice
         options: [apply, status]
         default: apply
+      stage:
+        description: "ops stage"
+        type: string
+        default: none
+      node:
+        description: "node"
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -65,6 +73,24 @@ jobs:
           talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/admin.kubeconfig
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
+      - name: ops-stage
+        if: \${{ inputs.stage != 'none' && inputs.stage != '' }}
+        env:
+          STAGE: \${{ inputs.stage }}
+          OPENCODE_API_KEY: \${{ secrets.OPENCODE_API_KEY }}
+        run: |
+          set -euo pipefail
+          case "$STAGE" in
+            tokyotest)
+              kubectl -n gateway create secret generic tokyo-test-key --from-literal=OPENCODE_API_KEY="$OPENCODE_API_KEY" --dry-run=client -o yaml | kubectl apply -f -
+              kubectl apply -f apps/storage/tokyo-egress-test.yaml 2>&1 | tail -6
+              kubectl -n gateway wait --for=condition=Ready pod/tokyo-egress-test --timeout=300s 2>&1 || true
+              sleep 15
+              echo "LH:egress|$(kubectl -n gateway logs tokyo-egress-test 2>&1 | tr '\n' ';')"
+              kubectl -n gateway delete pod tokyo-egress-test --ignore-not-found >/dev/null 2>&1 || true
+              ;;
+            *) echo "unknown stage $STAGE"; exit 1;;
+          esac
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
