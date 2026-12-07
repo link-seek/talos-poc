@@ -18,6 +18,17 @@ jobs:
         run: |
           curl -fsSL https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-linux-amd64 -o /usr/local/bin/talosctl
           chmod +x /usr/local/bin/talosctl
+      - name: restore A CP tailnet
+        run: |
+          mkdir -p ~/.talos
+          printf '%s' "$A_TALOSCONFIG_B64" | base64 -d > ~/.talos/config
+          chmod 600 ~/.talos/config
+          talosctl -e 121.37.127.178 -n 192.168.1.76 service tailscale restart || true
+          for i in 1 2 3 4 5 6 7 8; do
+            talosctl -e 100.127.163.22 -n 192.168.1.76 version && break
+            talosctl -e 121.37.127.178 -n 192.168.1.76 version && break
+            sleep 10
+          done
       - name: sync A admin keys to B repo
         run: |
           set -euo pipefail
@@ -37,7 +48,7 @@ jobs:
           mkdir -p ~/.talos
           printf '%s' "$A_TALOSCONFIG_B64" | base64 -d > ~/.talos/config
           chmod 600 ~/.talos/config
-          talosctl -e 100.92.157.97 -n 100.92.157.97 kubeconfig /tmp/a.kubeconfig
+          talosctl -e 100.127.163.22 -n 100.127.163.22 kubeconfig /tmp/a.kubeconfig
           chmod 600 /tmp/a.kubeconfig; export KUBECONFIG=/tmp/a.kubeconfig
           kubectl auth whoami
           kubectl -n kube-system get sa app-deployer >/dev/null 2>&1 || kubectl -n kube-system create sa app-deployer
