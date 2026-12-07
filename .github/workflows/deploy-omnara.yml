@@ -74,20 +74,20 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'hw21pull2') }}
+        if: ${{ contains(inputs.stage, 'hw21pull3') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
-          set -uo pipefail
+          set +e
           N=100.92.157.97
-          echo "=== image list kubelet ==="
-          talosctl -n $N image list 2>&1 | grep -i kubelet | sed 's/^/LH:img|/' | cut -c1-160
-          echo "=== cri logs (pull) ==="
-          talosctl -n $N logs cri 2>&1 | grep -iE 'kubelet|ghcr|pull|error|unauthor|timeout|download' | tail -10 | sed 's/^/LH:cri|/' | cut -c1-220
-          echo "=== test daocloud ghcr pull (bypasses swr) ==="
-          timeout 90 talosctl -n $N image pull ghcr.m.daocloud.io/siderolabs/kubelet:v1.37.1 2>&1 | tail -2 | sed 's/^/LH:dc|/' | cut -c1-200
+          echo "=== image list (kubelet?) ==="
+          talosctl -n $N image list 2>&1 | grep -iE 'kubelet|pause' | cut -c1-140 | sed 's/^/LH:img|/'
+          echo "=== cri pull logs ==="
+          talosctl -n $N logs cri 2>&1 | grep -iE 'kubelet|ghcr|pull|error|unauthor|timeout' | tail -8 | cut -c1-200 | sed 's/^/LH:cri|/'
+          echo "=== test daocloud ghcr pull (bypass swr/ghcr) ==="
+          timeout 110 talosctl -n $N image pull ghcr.m.daocloud.io/siderolabs/kubelet:v1.37.1 2>&1 | tail -3 | cut -c1-200 | sed 's/^/LH:dc|/'
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
