@@ -74,29 +74,18 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'yxfix4') }}
+        if: ${{ contains(inputs.stage, 'hw21pull') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
-          echo "LH:=== deploy container env (yingxin LITELLM) ==="
-          kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' 2>&1 | grep -E 'LITELLM' | sed 's/^/LH: /' || echo "LH: none"
-          echo "LH:=== initContainer env ==="
-          kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .spec.template.spec.initContainers[*]}{.name}:{range .env[*]}{.name}={.value};{end}{"\n"}{end}' 2>&1 | sed 's/^/LH: /' || true
-          echo "LH:=== pods ==="
-          kubectl -n opencode-yingxin get pods -o wide 2>&1 | sed 's/^/LH: /' || true
-          echo "LH:=== helmreleases (expect none) ==="
-          kubectl -n flux-system get helmreleases -A 2>&1 | sed 's/^/LH: /' || true
-          echo "LH:=== reconcile talos-poc via annotate (no flux cli) ==="
-          kubectl -n flux-system annotate kustomization talos-poc reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite 2>&1 | sed 's/^/LH: /' || true
-          sleep 25
-          echo "LH:=== kustomization ready ==="
-          kubectl -n flux-system get kustomization talos-poc -o jsonpath='{.status.conditions[?(@.type=="Ready")].status} | {.status.conditions[?(@.type=="Ready")].message}{"\n"}' 2>&1 | sed 's/^/LH: /' || true
-          echo "LH:=== deploy LITELLM after reconcile ==="
-          kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' 2>&1 | grep LITELLM | sed 's/^/LH: /' || true
-          echo "LH:=== pods after reconcile ==="
-          kubectl -n opencode-yingxin get pods 2>&1 | sed 's/^/LH: /' || true
+          set -uo pipefail
+          N=100.92.157.97
+          for ref in ghcr.io/siderolabs/kubelet:v1.37.1 ghcr.m.daocloud.io/siderolabs/kubelet:v1.37.1 swr.cn-north-9.myhuaweicloud.com/siderolabs/kubelet:v1.37.1; do
+            echo "== $ref =="
+            timeout 90 talosctl -n $N image pull "$ref" 2>&1 | tail -2 | sed 's/^/LH:pull|/'
+          done
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
