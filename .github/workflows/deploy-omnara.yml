@@ -74,53 +74,18 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'forward') }}
+        if: ${{ contains(inputs.stage, 'talosoc') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set -uo pipefail
-          echo "=== test socat image pull on talos-ali-sz ==="
-          timeout 120 talosctl -n 120.77.76.20 image pull docker.m.daocloud.io/alpine/socat:latest 2>&1 | tail -2 | sed 's/^/LH:pull|/' || true
-          cat > /tmp/fwd.yaml <<'YAML'
-          apiVersion: apps/v1
-          kind: Deployment
-          metadata:
-            name: ali-ingress-forward
-            namespace: kube-system
-          spec:
-            replicas: 1
-            selector:
-              matchLabels:
-                app: ali-ingress-forward
-            template:
-              metadata:
-                labels:
-                  app: ali-ingress-forward
-              spec:
-                nodeSelector:
-                  kubernetes.io/hostname: talos-ali-sz
-                hostNetwork: true
-                dnsPolicy: ClusterFirstWithHostNet
-                tolerations:
-                  - operator: Exists
-                containers:
-                  - name: socat
-                    image: alpine/socat:latest
-                    command:
-                      - sh
-                      - -c
-                      - "socat TCP-LISTEN:80,fork,reuseaddr TCP:100.73.182.4:80 & socat TCP-LISTEN:443,fork,reuseaddr TCP:100.73.182.4:443"
-          YAML
-          kubectl apply -f /tmp/fwd.yaml 2>&1 | sed 's/^/LH:apply|/' || true
-          sleep 30
-          kubectl -n kube-system get pods -o wide 2>&1 | grep ali-ingress-forward | sed 's/^/LH:pod|/' || true
-          echo "=== public domain checks (from CI runner) ==="
-          for d in litellm.linkseek.net.cn omnara.linkseek.net.cn home-oc.xieyucheng.top opencode-ops.xieyucheng.top erp.xieyucheng.top; do
-            code=$(curl -sk -m 15 -o /dev/null -w '%{http_code}' "https://$d/" 2>/dev/null || echo ERR)
-            echo "LH:dom|$d=$code"
-          done
+          echo "LH:ns|$(kubectl get ns 2>/dev/null | grep -iE 'opencode|go-policy' | awk '{print $1}' | tr '\n' ' ')"
+          echo "LH:deploy|$(kubectl get deploy -A 2>/dev/null | grep -iE 'opencode|go-policy' | awk '{print $1"/"$2" ready="$3}' | tr '\n' ' | ')"
+          echo "LH:svc|$(kubectl get svc -A 2>/dev/null | grep -iE 'opencode|go-policy' | awk '{print $1"/"$2"="$5}' | tr '\n' ' | ')"
+          echo "LH:yingxin_env|$(kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .spec.template.spec.containers[*].env[*]}{.name}={.value} {end}' 2>/dev/null | grep -oE 'LITELLM_BASE_URL=[^ ]*')"
+          echo "LH:yingxin_ready|$(kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{.status.readyReplicas}/{.spec.replicas}' 2>/dev/null)"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
