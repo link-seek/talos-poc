@@ -74,13 +74,34 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'ychk') }}
+        if: ${{ contains(inputs.stage, 'yxfix1') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
-          echo "LH:ying_base|$(kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .spec.template.spec.containers[*].env[*]}{.name}={.value} {end}' 2>/dev/null | grep -oE 'LITELLM_BASE_URL=[^ ]*')"
+          echo "LH:=== HELMRELEASE sourceRef ==="
+          kubectl -n flux-system get helmrelease opencode-yingxin -o jsonpath='{.spec.chart.spec.sourceRef}' 2>&1 | sed 's/^/LH: /'
+          echo
+          echo "LH:=== chart spec (version/chart) ==="
+          kubectl -n flux-system get helmrelease opencode-yingxin -o jsonpath='{.spec.chart.spec}' 2>&1 | sed 's/^/LH: /'
+          echo
+          echo "LH:=== spec.values ==="
+          kubectl -n flux-system get helmrelease opencode-yingxin -o jsonpath='{.spec.values}' 2>&1 | sed 's/^/LH: /'
+          echo
+          echo "LH:=== spec.chart.spec.values ==="
+          kubectl -n flux-system get helmrelease opencode-yingxin -o jsonpath='{.spec.chart.spec.values}' 2>&1 | sed 's/^/LH: /'
+          echo
+          echo "LH:=== HR yaml lines around LITELLM / source ==="
+          kubectl -n flux-system get helmrelease opencode-yingxin -o yaml 2>&1 | grep -inE 'litellm|sourceRef|kind:|name:|namespace:|chart:|version:|url:|reconcileStrategy|values' | sed 's/^/LH: /'
+          echo "LH:=== GITREPOSITORIES ==="
+          kubectl -n flux-system get gitrepositories -A 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== OCIREDEPOSITORIES ==="
+          kubectl -n flux-system get ocirepositories -A 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== DEPLOY env (opencode-yingxin) ==="
+          kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== PODS ==="
+          kubectl -n opencode-yingxin get pods 2>&1 | sed 's/^/LH: /'
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
