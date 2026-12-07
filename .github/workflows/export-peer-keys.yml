@@ -31,13 +31,6 @@ jobs:
           done
           kubectl create clusterrolebinding app-deployer-view --clusterrole=view --serviceaccount=kube-system:app-deployer --dry-run=client -o yaml | kubectl apply -f -
           TOKEN="$(kubectl -n kube-system create token app-deployer --duration=2160h)"
-          TOKEN="$TOKEN" python3 - <<'PY'
-import os,yaml
-cfg=yaml.safe_load(open('/tmp/a.kubeconfig'))
-u=cfg['users'][0]['user']
-for k in ['client-certificate-data','client-key-data','client-certificate','client-key']: u.pop(k,None)
-u['token']=os.environ['TOKEN']
-yaml.safe_dump(cfg,open('/tmp/a-deploy.kubeconfig','w'))
-PY
+          TOKEN="$TOKEN" python3 -c 'import os,yaml; p="/tmp/a.kubeconfig"; c=yaml.safe_load(open(p)); u=c["users"][0]["user"]; [u.pop(k,None) for k in ("client-certificate-data","client-key-data","client-certificate","client-key")]; u["token"]=os.environ["TOKEN"]; yaml.safe_dump(c,open("/tmp/a-deploy.kubeconfig","w"))'
           base64 -w0 /tmp/a-deploy.kubeconfig > /tmp/dep.b64
           gh secret set --repo link-seek/talos-ops A_KUBECONFIG_DEPLOY_B64 --body "$(cat /tmp/dep.b64)"
