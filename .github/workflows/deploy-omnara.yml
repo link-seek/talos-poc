@@ -74,21 +74,13 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'musetest') }}
+        if: ${{ contains(inputs.stage, 'ychk') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
-          set -uo pipefail
-          POD=$(kubectl -n opencode-yingxin get pods -o name 2>/dev/null | grep -v Terminating | head -1)
-          kubectl -n opencode-yingxin exec $POD -c opencode -- sh -c '
-          for m in muse-spark-1.3-contributor opencode-go/muse-spark-1.3-contributor meta/muse-spark-1.3; do
-            code=$(curl -sS -m 45 "http://opencode-go-policy.gateway.svc.cluster.local:14002/v1/chat/completions" -H "Authorization: Bearer $LITELLM_API_KEY" -H "Content-Type: application/json" -d "{\"model\":\"$m\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with just: PONG\"}],\"max_tokens\":16}" -o /tmp/c.json -w "%{http_code}")
-            echo "== $m -> $code :: $(head -c 220 /tmp/c.json)"
-          done
-          echo "=== opencode cli ==="; command -v opencode && opencode --version 2>&1 | head -1
-          ' 2>&1 | sed 's/^/LH:t|/'
+          echo "LH:ying_base|$(kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .spec.template.spec.containers[*].env[*]}{.name}={.value} {end}' 2>/dev/null | grep -oE 'LITELLM_BASE_URL=[^ ]*')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
