@@ -70,3 +70,57 @@ jobs:
             echo
             echo "> 只读：仅 \`talosctl read /proc/{stat,loadavg,meminfo}\`，os:reader 身份。"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  bootstrap-ops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: tailnet + kubeconfig
+        run: |
+          set -euo pipefail
+          curl -fsSL https://tailscale.com/install.sh | sh
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":3600}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c "import sys,json;print(json.load(sys.stdin).get('key',''))")"
+          echo "::add-mask::$KEY"; sudo tailscale up --authkey="$KEY" --hostname="ci-opsboot-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+          mkdir -p ~/.talos; printf '%s' "${{ secrets.TALOSCONFIG_B64 }}" | base64 -d > ~/.talos/config; chmod 600 ~/.talos/config
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/$(cat talos/version)/talosctl-linux-amd64" -o /usr/local/bin/talosctl && chmod +x /usr/local/bin/talosctl
+          mkdir -p ~/.kube; talosctl --talosconfig ~/.talos/config kubeconfig --force ~/.kube/config
+          sed -i 's#https://192.168.1.76:6443#https://100.127.163.22:6443#' ~/.kube/config
+      - name: bootstrap opencode-ops (mirror xieyucheng, no secret values in log)
+        run: |
+          set -euo pipefail
+          export KUBECONFIG=~/.kube/config
+          SRC=opencode-xieyucheng; DST=opencode-ops
+          kubectl create namespace $DST --dry-run=client -o yaml | kubectl apply -f -
+          echo "== copy secrets (names only) =="
+          for s in $(kubectl -n $SRC get secret -o jsonpath='{range .items[*]}{.metadata.name} {.type}{"\n"}{end}' | awk '$2!="kubernetes.io/service-account-token" && $1!~/^sh.helm.release/ {print $1}'); do
+            echo "copy secret: $s"
+            kubectl -n $SRC get secret "$s" -o yaml | python3 -c "
+          import sys,yaml
+          d=yaml.safe_load(sys.stdin)
+          d['metadata']={'name':d['metadata']['name'],'namespace':'$DST','labels':{'app':'opencode-ops'}}
+          print(yaml.safe_dump(d))" | kubectl apply -f -
+          done
+          echo "== deploy (mirror, ns rewritten) =="
+          kubectl -n $SRC get deploy opencode -o yaml | python3 -c "
+          import sys,yaml
+          d=yaml.safe_load(sys.stdin)
+          md=d['metadata']; md['namespace']='$DST'
+          for k in ['resourceVersion','uid','creationTimestamp','generation','managedFields']:
+            md.pop(k,None)
+          ann=md.get('annotations',{})
+          [ann.pop(k) for k in list(ann) if k.startswith('kubectl.kubernetes.io/')]
+          d.pop('status',None)
+          print(yaml.safe_dump(d))" | kubectl apply -f -
+          echo "== svc =="
+          SEL=$(kubectl -n $DST get deploy opencode -o jsonpath='{.spec.selector.matchLabels.app}')
+          kubectl -n $DST create svc clusterip opencode --tcp=4097:4097 --dry-run=client -o yaml | python3 -c "
+          import sys,yaml
+          d=yaml.safe_load(sys.stdin)
+          d['spec']['selector']={'app':'$SEL'}
+          print(yaml.safe_dump(d))" | kubectl apply -f -
+          echo "== rollout =="
+          kubectl -n $DST rollout status deploy/opencode --timeout=300s
+          kubectl -n $DST get deploy,svc,pods -o wide
