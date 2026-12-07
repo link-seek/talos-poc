@@ -43,9 +43,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.talos
-          printf '%s' "$A_TALOSCONFIG_B64" | base64 -d > ~/.talos/config
-          chmod 600 ~/.talos/config
-          talosctl -e 100.92.157.97 -n 100.92.157.97 kubeconfig /tmp/a.kubeconfig
+          printf '%s' "$A_KUBECONFIG_B64" | base64 -d > /tmp/a.kubeconfig
+          sed -i 's#server: .*#server: https://100.92.157.97:6443#' /tmp/a.kubeconfig
           chmod 600 /tmp/a.kubeconfig; export KUBECONFIG=/tmp/a.kubeconfig
           kubectl -n kube-system get sa app-deployer >/dev/null 2>&1 || kubectl -n kube-system create sa app-deployer
           for ns in gateway omnara opencode-team opencode-xieyucheng opencode-yingxin; do
