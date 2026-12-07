@@ -1,0 +1,10 @@
+# 把通配符证书设为 Traefik 默认证书：所有没单独指定证书的路由（含 home-oc）自动用它。
+# 位置约定：TLSStore 名为 default、放在 Traefik 自己的 traefik 命名空间。
+apiVersion: traefik.io/v1alpha1
+kind: TLSStore
+metadata:
+  name: default
+  namespace: traefik
+spec:
+  defaultCertificate:
+    secretName: wildcard-xieyucheng-tls

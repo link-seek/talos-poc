@@ -1,0 +1,19 @@
+# Let's Encrypt + Cloudflare DNS-01（不需要暴露 80 做 HTTP-01，也不怕灰云直连）。
+# 依赖：cert-manager 命名空间里的 Secret cloudflare-api-token（key: api-token），
+#       值为 Cloudflare API Token（权限：Zone.DNS:Edit，作用于 xieyucheng.top）。
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-cloudflare
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: xieyucheng@outlook.com          # 改成你要收 LE 通知的邮箱
+    privateKeySecretRef:
+      name: letsencrypt-cloudflare-account
+    solvers:
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cloudflare-api-token
+              key: api-token

@@ -1,0 +1,7 @@
+# cert-manager 官方静态清单（vendored，v1.21.3）。
+# 不用 HelmRepository：集群网络到 charts.jetstack.io 不通；github.com + quay.io 可达。
+# 镜像 quay.io，靠 talos/patches/common.yaml 的 quay.io -> quay.m.daocloud.io 镜像。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - install.yaml

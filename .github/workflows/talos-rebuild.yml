@@ -134,6 +134,8 @@ jobs:
           kubectl apply -f clusters/poc/addons-ingress.yaml
           kubectl apply -f clusters/poc/addons-metrics.yaml
           kubectl apply -f clusters/poc/addons-flannel-mtu.yaml
+          kubectl apply -f clusters/poc/addons-cert-manager.yaml
+          kubectl apply -f clusters/poc/addons-tls.yaml
           for k in talos-poc talos-poc-kyverno talos-poc-ingress talos-poc-metrics talos-poc-flannel-mtu; do
             kubectl -n flux-system wait kustomization/$k --for=condition=Ready --timeout=15m || echo "WARN: $k 未 Ready"
           done

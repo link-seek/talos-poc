@@ -1,0 +1,14 @@
+# 通配符证书，一次覆盖 home-oc / opencode-ops 及以后所有 *.xieyucheng.top 灰云域名。
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wildcard-xieyucheng
+  namespace: traefik
+spec:
+  secretName: wildcard-xieyucheng-tls
+  dnsNames:
+    - xieyucheng.top
+    - "*.xieyucheng.top"
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-cloudflare

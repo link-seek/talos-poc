@@ -28,3 +28,10 @@ kind: RegistryMirrorConfig
 name: docker.io
 endpoints:
   - url: https://docker.m.daocloud.io
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: quay.io
+# cert-manager 镜像来自 quay.io；用 daocloud quay 镜像，否则国内拉不动。
+endpoints:
+  - url: https://quay.m.daocloud.io
