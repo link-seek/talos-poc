@@ -74,7 +74,7 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'rules') }}
+        if: ${{ contains(inputs.stage, 'modeltest') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
@@ -83,10 +83,10 @@ jobs:
           set -uo pipefail
           POD=$(kubectl -n opencode-yingxin get pods -o name 2>/dev/null | grep -v Terminating | head -1)
           kubectl -n opencode-yingxin exec $POD -c opencode -- sh -c '
-          curl -sS -m 25 "https://pub-d34014c070294990b0822c30aeca4dea.r2.dev/rules.json" -o /tmp/r.json -w "rules_code=%{http_code}\n"
-          echo "===RULES==="; head -c 1500 /tmp/r.json; echo
-          curl -sS -m 25 "http://opencode-go-policy.gateway.svc.cluster.local:14002/v1/models" -H "Authorization: Bearer $LITELLM_API_KEY" -o /tmp/m.json -w "models_code=%{http_code}\n"
-          echo "===IDS==="; grep -o "\"canonical_id\":\"[^\"]*\"" /tmp/m.json | sed "s/.*:\"//;s/\"//" | head -50
+          for m in meta/muse-spark-1.3 minimax/MiniMax-M4 tencent/hy4-flash reflection/beam-1.0-501b-a23b subquadratic/subq-savant-1.4 typesafe/jev-1.14.0; do
+            code=$(curl -sS -m 40 "http://opencode-go-policy.gateway.svc.cluster.local:14002/v1/chat/completions" -H "Authorization: Bearer $LITELLM_API_KEY" -H "Content-Type: application/json" -d "{\"model\":\"$m\",\"messages\":[{\"role\":\"user\",\"content\":\"say PONG\"}],\"max_tokens\":16}" -o /tmp/c.json -w "%{http_code}")
+            echo "== $m -> $code :: $(head -c 160 /tmp/c.json)"
+          done
           ' 2>&1 | sed 's/^/LH:t|/'
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
