@@ -74,18 +74,18 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'hw21cp2') }}
+        if: ${{ contains(inputs.stage, 'hw21kube') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set -uo pipefail
-          echo "LH:nodes|$(kubectl get nodes --no-headers 2>&1 | awk '{print $1"="$2}' | tr '\n' ' ')"
-          echo "LH:cp_nodes|$(kubectl get nodes -o jsonpath='{range .items[?(@.metadata.labels.node-role\.kubernetes\.io/control-plane)]}{.metadata.name}{\" \"}{end}' 2>&1)"
-          echo "=== talos members ==="
-          talosctl -n 100.127.163.22 get members 2>&1 | sed 's/^/LH:m|/' | head -12
-          echo "LH:hw21_svc|$(talosctl -n 192.168.1.21 service kubelet 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ')"
+          N=100.92.157.97
+          echo "LH:svc|$(talosctl -n $N service kubelet 2>&1 | tr '\n' '|' | cut -c1-500)"
+          echo "LH:cri|$(talosctl -n $N service cri 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ')"
+          echo "=== controller-runtime kubelet-related ==="
+          talosctl -n $N logs controller-runtime 2>&1 | grep -iE 'kubelet|pull|registry|unauthor|error|fail|swr|daocloud' | tail -14 | sed 's/^/LH:crl|/'
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
