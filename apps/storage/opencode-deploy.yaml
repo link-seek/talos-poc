@@ -618,7 +618,7 @@ spec:
         - name: COGNEE_DEBUG
           value: '1'
         - name: LITELLM_BASE_URL
-          value: http://100.127.163.22:4000
+          value: http://opencode-go-policy.gateway.svc.cluster.local:14002
         - name: SSH_TARGETS
           value: mesh-hw-21 mesh-hw-41
         - name: SMTP_HOST
@@ -742,7 +742,7 @@ spec:
           /root/.local/share/opencode || true
         env:
         - name: LITELLM_BASE_URL
-          value: http://100.127.163.22:4000
+          value: http://opencode-go-policy.gateway.svc.cluster.local:14002
         image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:2c5947b793de2b8adbfa476462c892a2d84f8b3d0077f648c00e794ebe556e7f
         imagePullPolicy: IfNotPresent
         name: init-dirs
