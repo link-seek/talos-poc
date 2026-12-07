@@ -74,34 +74,40 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'yxfix1') }}
+        if: ${{ contains(inputs.stage, 'yxfix2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
-          echo "LH:=== HELMRELEASE sourceRef ==="
-          kubectl -n flux-system get helmrelease opencode-yingxin -o jsonpath='{.spec.chart.spec.sourceRef}' 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== NODES ==="
+          kubectl get nodes -o wide 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== CONTEXTS ==="
+          kubectl config get-contexts 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== HELMRELEASES ALL ==="
+          kubectl get helmreleases -A 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== KUSTOMIZATIONS ALL ==="
+          kubectl get kustomizations -A -o wide 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== KUSTOMIZATION path/source ==="
+          kubectl get kustomizations -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} path={.spec.path} source={.spec.sourceRef.kind}/{.spec.sourceRef.name} prune={.spec.prune}{"\n"}{end}' 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== DEPLOY labels ==="
+          kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{.metadata.labels}' 2>&1 | sed 's/^/LH: /'
           echo
-          echo "LH:=== chart spec (version/chart) ==="
-          kubectl -n flux-system get helmrelease opencode-yingxin -o jsonpath='{.spec.chart.spec}' 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== DEPLOY annotations ==="
+          kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{.metadata.annotations}' 2>&1 | sed 's/^/LH: /'
           echo
-          echo "LH:=== spec.values ==="
-          kubectl -n flux-system get helmrelease opencode-yingxin -o jsonpath='{.spec.values}' 2>&1 | sed 's/^/LH: /'
-          echo
-          echo "LH:=== spec.chart.spec.values ==="
-          kubectl -n flux-system get helmrelease opencode-yingxin -o jsonpath='{.spec.chart.spec.values}' 2>&1 | sed 's/^/LH: /'
-          echo
-          echo "LH:=== HR yaml lines around LITELLM / source ==="
-          kubectl -n flux-system get helmrelease opencode-yingxin -o yaml 2>&1 | grep -inE 'litellm|sourceRef|kind:|name:|namespace:|chart:|version:|url:|reconcileStrategy|values' | sed 's/^/LH: /'
-          echo "LH:=== GITREPOSITORIES ==="
-          kubectl -n flux-system get gitrepositories -A 2>&1 | sed 's/^/LH: /'
-          echo "LH:=== OCIREDEPOSITORIES ==="
-          kubectl -n flux-system get ocirepositories -A 2>&1 | sed 's/^/LH: /'
-          echo "LH:=== DEPLOY env (opencode-yingxin) ==="
-          kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' 2>&1 | sed 's/^/LH: /'
-          echo "LH:=== PODS ==="
-          kubectl -n opencode-yingxin get pods 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== DEPLOY managedFields ==="
+          kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .metadata.managedFields[*]}{.manager} | {.operation} | {.time}{"\n"}{end}' 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== NS opencode-yingxin labels/ann ==="
+          kubectl get ns opencode-yingxin -o jsonpath='{.metadata.labels}{"\n"}{.metadata.annotations}{"\n"}' 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== HELM storage secrets ns opencode-yingxin ==="
+          kubectl -n opencode-yingxin get secrets -l owner=helm 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== ALL DEPLOYMENTS w labels ==="
+          kubectl -n opencode-yingxin get deploy -o jsonpath='{range .items[*]}{.metadata.name} labels={.metadata.labels}{"\n"}{end}' 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== ALL NAMESPACES ==="
+          kubectl get ns 2>&1 | sed 's/^/LH: /'
+          echo "LH:=== PODS yingxin ==="
+          kubectl -n opencode-yingxin get pods -o wide 2>&1 | sed 's/^/LH: /'
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
