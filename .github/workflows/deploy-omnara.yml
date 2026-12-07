@@ -74,7 +74,7 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'hw21restart') }}
+        if: ${{ contains(inputs.stage, 'hw21reboot') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
@@ -82,11 +82,17 @@ jobs:
         run: |
           set -uo pipefail
           N=100.92.157.97
-          echo "=== restart cri ==="; talosctl -n $N restart cri 2>&1 | tail -3 | sed 's/^/LH:rc|/'
-          sleep 25
-          echo "=== restart kubelet ==="; talosctl -n $N restart kubelet 2>&1 | tail -3 | sed 's/^/LH:rk|/'
-          for i in 1 2 3 4 5 6; do sleep 20; K=$(talosctl -n $N service kubelet 2>&1 | grep -E 'STATE' | tr -d '\n'); echo "LH:kubelet$i|$K"; echo "$K" | grep -q Running && break; done
-          echo "LH:cri|$(talosctl -n $N service cri 2>&1 | grep -E 'STATE' | tr -d '\n')"
+          echo "LH:ghcr_cfg|$(talosctl -n $N get mc v1alpha1 -o yaml 2>/dev/null | grep -A3 'name: ghcr.io' | grep -E 'url:' | tr -d ' ')"
+          echo "=== reboot hw21 ==="
+          talosctl -n $N reboot --wait=false 2>&1 | tail -3 | sed 's/^/LH:reboot|/'
+          echo "reboot issued, waiting..."
+          sleep 120
+          for i in 1 2 3 4 5 6; do
+            K=$(talosctl -n $N service kubelet 2>&1 | grep -E 'STATE' | tr -d '\n' 2>/dev/null)
+            echo "LH:kubelet$i|$K"
+            echo "$K" | grep -q Running && break
+            sleep 20
+          done
           kubectl get nodes --no-headers 2>&1 | sed 's/^/LH:node|/'
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
