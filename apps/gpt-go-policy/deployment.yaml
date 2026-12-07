@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gpt-go-policy
+  namespace: gpt-go-policy
+  labels:
+    app: gpt-go-policy
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gpt-go-policy
+  template:
+    metadata:
+      labels:
+        app: gpt-go-policy
+    spec:
+      # 固定调度到 OCI Tokyo 的 amd64 edge 节点（与 edge-oci 一致）
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        kubernetes.io/hostname: talos-nh6-3nd
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: egress
+          effect: NoSchedule
+      containers:
+        - name: proxy
+          image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-go-policy@sha256:60d9d1921facd206e499669d5aed55ff253f87eb524619c99dc40526d71f55da
+          ports:
+            - name: http
+              containerPort: 14004
+          env:
+            - name: LISTEN
+              value: "0.0.0.0:14004"
+            - name: UPSTREAM_BASE
+              value: "https://api.openai.com/v1"
+            - name: RULES_FILE
+              value: /app/rules.json
+            - name: RULES_URL
+              value: "https://pub-d34014c070294990b0822c30aeca4dea.r2.dev/rules.json"
+            - name: MAX_BODY_BYTES
+              value: "20971520"
+          readinessProbe:
+            httpGet:
+              path: /health/liveliness
+              port: 14004
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health/liveliness
+              port: 14004
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
