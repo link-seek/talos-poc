@@ -74,21 +74,50 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'hw21final') }}
+        if: ${{ contains(inputs.stage, 'fwd2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set +e
-          echo "=== nodes ==="
-          kubectl get nodes --no-headers 2>&1 | sed 's/^/LH:node|/'
-          echo "=== control-plane nodes ==="
-          kubectl get nodes --no-headers 2>&1 | grep control-plane | sed 's/^/LH:cp|/'
-          echo "=== talos etcd members (controlplane) ==="
-          talosctl -n 100.127.163.22 get members 2>&1 | grep -i controlplane | awk '{print $5,$8}' | sed 's/^/LH:m|/'
-          echo "=== hw21 kubelet ==="
-          talosctl -n 100.92.157.97 service kubelet 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ' | sed 's/^/LH:k|/'
+          cat > /tmp/fwd.yaml <<'YAML'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: ali-ingress-forward
+            namespace: kube-system
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: ali-ingress-forward
+            template:
+              metadata:
+                labels:
+                  app: ali-ingress-forward
+              spec:
+                nodeSelector:
+                  kubernetes.io/hostname: talos-ali-sz
+                hostNetwork: true
+                dnsPolicy: ClusterFirstWithHostNet
+                tolerations:
+                  - operator: Exists
+                containers:
+                  - name: socat
+                    image: alpine/socat:latest
+                    command:
+                      - sh
+                      - -c
+                      - "socat TCP-LISTEN:80,fork,reuseaddr TCP:100.73.221.121:80 & socat TCP-LISTEN:443,fork,reuseaddr TCP:100.73.221.121:443"
+          YAML
+          kubectl apply -f /tmp/fwd.yaml 2>&1 | sed 's/^/LH:apply|/'
+          sleep 20
+          kubectl -n kube-system get pods -o wide --no-headers 2>&1 | grep ali-ingress-forward | sed 's/^/LH:pod|/'
+          echo "=== domains ==="
+          for d in litellm.linkseek.net.cn omnara.linkseek.net.cn home-oc.xieyucheng.top opencode-ops.xieyucheng.top erp.xieyucheng.top; do
+            echo "LH:dom|$d=$(curl -sk -m 15 -o /dev/null -w '%{http_code}' https://$d/ 2>/dev/null)"
+          done
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
