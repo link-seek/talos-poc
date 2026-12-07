@@ -57,8 +57,11 @@ jobs:
         run: |
           set -euo pipefail
           kubectl apply -f apps/gpt-go-policy/namespace.yaml
+          kubectl label namespace gpt-go-policy pod-security.kubernetes.io/enforce=privileged pod-security.kubernetes.io/audit=privileged pod-security.kubernetes.io/warn=privileged --overwrite
           kubectl apply -f apps/gpt-go-policy/deployment.yaml
           kubectl apply -f apps/gpt-go-policy/service.yaml
+          echo "=== ns labels ==="; kubectl get ns gpt-go-policy -o jsonpath='{.metadata.labels}{"\n"}'
+          kubectl rollout restart deploy/gpt-go-policy -n gpt-go-policy
       - name: wait rollout
         env: { KUBECONFIG: /tmp/admin.kubeconfig }
         run: |
