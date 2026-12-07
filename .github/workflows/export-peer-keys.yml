@@ -12,52 +12,9 @@ jobs:
       GH_TOKEN: ${{ secrets.PEER_SYNC_TOKEN }}
       A_TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
       A_KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
-      TS_API_KEY: ${{ secrets.TS_API_KEY }}
     steps:
-      - name: install kubectl + talosctl
-        run: |
-          curl -fsSL https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-linux-amd64 -o /usr/local/bin/talosctl
-          chmod +x /usr/local/bin/talosctl
-      - name: restore A CP tailnet
-        run: |
-          mkdir -p ~/.talos
-          printf '%s' "$A_TALOSCONFIG_B64" | base64 -d > ~/.talos/config
-          chmod 600 ~/.talos/config
-          talosctl -e 121.37.127.178 -n 192.168.1.76 service tailscale restart || true
-          for i in 1 2 3 4 5 6 7 8; do
-            talosctl -e 100.127.163.22 -n 192.168.1.76 version && break
-            talosctl -e 121.37.127.178 -n 192.168.1.76 version && break
-            sleep 10
-          done
       - name: sync A admin keys to B repo
         run: |
           set -euo pipefail
           gh secret set --repo link-seek/talos-ops A_TALOSCONFIG_ADMIN_B64 --body "$A_TALOSCONFIG_B64"
           gh secret set --repo link-seek/talos-ops A_KUBECONFIG_ADMIN_B64 --body "$A_KUBECONFIG_B64"
-      - name: join tailnet
-        run: |
-          set -euo pipefail
-          curl -fsSL https://tailscale.com/install.sh | sh
-          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":3600}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c "import json,sys;print(json.load(sys.stdin).get('key',''))")"
-          [ -n "$KEY" ] || exit 1
-          echo "::add-mask::$KEY"
-          sudo tailscale up --authkey="$KEY" --hostname="ci-peer-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
-      - name: create A app-deploy SA + deploy kubeconfig
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.talos
-          printf '%s' "$A_TALOSCONFIG_B64" | base64 -d > ~/.talos/config
-          chmod 600 ~/.talos/config
-          talosctl -e 100.127.163.22 -n 100.127.163.22 kubeconfig /tmp/a.kubeconfig
-          chmod 600 /tmp/a.kubeconfig; export KUBECONFIG=/tmp/a.kubeconfig
-          kubectl auth whoami
-          kubectl -n kube-system get sa app-deployer >/dev/null 2>&1 || kubectl -n kube-system create sa app-deployer
-          for ns in gateway omnara opencode-team opencode-xieyucheng opencode-yingxin; do
-            kubectl get ns "$ns" >/dev/null 2>&1 || continue
-            kubectl -n "$ns" create rolebinding app-deployer-edit --clusterrole=edit --serviceaccount=kube-system:app-deployer --dry-run=client -o yaml | kubectl apply -f -
-          done
-          kubectl create clusterrolebinding app-deployer-view --clusterrole=view --serviceaccount=kube-system:app-deployer --dry-run=client -o yaml | kubectl apply -f -
-          TOKEN="$(kubectl -n kube-system create token app-deployer --duration=2160h)"
-          TOKEN="$TOKEN" python3 -c 'import os,yaml; p="/tmp/a.kubeconfig"; c=yaml.safe_load(open(p)); u=c["users"][0]["user"]; [u.pop(k,None) for k in ("client-certificate-data","client-key-data","client-certificate","client-key")]; u["token"]=os.environ["TOKEN"]; yaml.safe_dump(c,open("/tmp/a-deploy.kubeconfig","w"))'
-          base64 -w0 /tmp/a-deploy.kubeconfig > /tmp/dep.b64
-          gh secret set --repo link-seek/talos-ops A_KUBECONFIG_DEPLOY_B64 --body "$(cat /tmp/dep.b64)"
