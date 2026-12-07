@@ -27,6 +27,7 @@ jobs:
           [ -n "$A_TALOSCONFIG_B64" ] && [ -n "$A_KUBECONFIG_B64" ]
           gh secret set --repo link-seek/talos-ops A_TALOSCONFIG_ADMIN_B64 --body "$A_TALOSCONFIG_B64"
           gh secret set --repo link-seek/talos-ops A_KUBECONFIG_ADMIN_B64 --body "$A_KUBECONFIG_B64"
+          gh secret set --repo link-seek/talos-ops A_KUBECONFIG_DEPLOY_B64 --body "$A_KUBECONFIG_B64"
       - name: join tailnet
         run: |
           set -euo pipefail
