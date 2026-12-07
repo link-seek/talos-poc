@@ -63,12 +63,17 @@ jobs:
         env: { KUBECONFIG: /tmp/admin.kubeconfig }
         run: |
           set -euo pipefail
-          kubectl -n gpt-go-policy rollout status deploy/gpt-go-policy --timeout=180s
+          kubectl -n gpt-go-policy rollout status deploy/gpt-go-policy --timeout=120s || true
       - name: after state
+        if: always()
         env: { KUBECONFIG: /tmp/admin.kubeconfig }
         run: |
-          set -euo pipefail
+          set +e
           echo "=== pods ==="; kubectl -n gpt-go-policy get pods -o wide
-          echo "=== logs ==="; kubectl -n gpt-go-policy logs deploy/gpt-go-policy --tail=30
+          echo "=== replicaset ==="; kubectl -n gpt-go-policy get rs -o wide
+          echo "=== describe deploy ==="; kubectl -n gpt-go-policy describe deploy gpt-go-policy | tail -40
+          echo "=== events ==="; kubectl -n gpt-go-policy get events --sort-by=.lastTimestamp | tail -30
+          echo "=== pod describe ==="; kubectl -n gpt-go-policy describe pod -l app=gpt-go-policy | tail -40
+          echo "=== logs ==="; kubectl -n gpt-go-policy logs deploy/gpt-go-policy --tail=40 2>&1
           echo "=== health (via tailnet node IP) ==="
           curl -sS -m 10 http://10.0.0.248:14004/health/liveliness && echo
