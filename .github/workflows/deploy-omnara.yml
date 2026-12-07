@@ -74,20 +74,21 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'flannel') }}
+        if: ${{ contains(inputs.stage, 'hw21final') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set +e
-          N=100.92.157.97
-          echo "=== flannel pod events ==="
-          kubectl -n kube-system describe pod -l app=flannel --field-selector spec.nodeName=talos-hw21 2>/dev/null | grep -iE 'image|pull|error|fail|Init' | tail -8 | sed 's/^/LH:fe|/' | cut -c1-220
-          echo "=== pull flannel via daocloud (cache) ==="
-          timeout 100 talosctl -n $N image pull ghcr.m.daocloud.io/siderolabs/flannel:v0.28.11 2>&1 | tail -2 | sed 's/^/LH:dc|/' | cut -c1-200
-          echo "=== flannel pod after ==="
-          kubectl -n kube-system get pods -o wide --no-headers 2>&1 | grep 'talos-hw21' | grep flannel | sed 's/^/LH:fl|/'
+          echo "=== nodes ==="
+          kubectl get nodes --no-headers 2>&1 | sed 's/^/LH:node|/'
+          echo "=== control-plane nodes ==="
+          kubectl get nodes --no-headers 2>&1 | grep control-plane | sed 's/^/LH:cp|/'
+          echo "=== talos etcd members (controlplane) ==="
+          talosctl -n 100.127.163.22 get members 2>&1 | grep -i controlplane | awk '{print $5,$8}' | sed 's/^/LH:m|/'
+          echo "=== hw21 kubelet ==="
+          talosctl -n 100.92.157.97 service kubelet 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ' | sed 's/^/LH:k|/'
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
