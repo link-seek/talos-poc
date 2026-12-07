@@ -74,21 +74,19 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'keycmp') }}
+        if: ${{ contains(inputs.stage, 'occonfig') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set -uo pipefail
-          for ns in opencode-xieyucheng opencode-yingxin opencode-team; do
-            K=$(kubectl -n $ns get secret ${ns}-env -o jsonpath='{.data.LITELLM_API_KEY}' 2>/dev/null | base64 -d 2>/dev/null)
-            echo "LH:key|$ns len=${#K} prefix=${K:0:6}..."
-          done
-          echo "=== baseline: chat from xieyucheng pod (its key, go proxy) ==="
-          PX=$(kubectl -n opencode-xieyucheng get pods -o name 2>/dev/null | grep -v Terminating | head -1)
-          echo "LH:px_pod|$PX"
-          kubectl -n opencode-xieyucheng exec $PX -c opencode -- sh -c 'echo "BASE=$LITELLM_BASE_URL"; curl -sS -m 40 "http://opencode-go-policy.gateway.svc.cluster.local:14002/v1/chat/completions" -H "Authorization: Bearer $LITELLM_API_KEY" -H "Content-Type: application/json" -d "{\"model\":\"deepseek/deepseek-v4.1-flash-1017\",\"messages\":[{\"role\":\"user\",\"content\":\"say PONG\"}],\"max_tokens\":16}" -o /tmp/c.json -w "xie_chat=%{http_code}\n"; head -c 200 /tmp/c.json' 2>&1 | sed 's/^/LH:xie|/'
+          POD=$(kubectl -n opencode-yingxin get pods -o name 2>/dev/null | grep -v Terminating | head -1)
+          kubectl -n opencode-yingxin exec $POD -c opencode -- sh -c '
+          echo "=== config files ==="; for f in /root/.config/opencode/opencode.json /root/.config/opencode/config.json /etc/opencode/opencode.json /home/*/.config/opencode/opencode.json; do [ -f "$f" ] && { echo "--- $f ---"; cat "$f"; }; done
+          echo "=== auth ==="; for a in /root/.local/share/opencode/auth.json /root/.config/opencode/auth.json; do [ -f "$a" ] && { echo "--- $a ---"; head -c 400 "$a"; }; done
+          echo "=== env OPENCODE/AI ==="; env | grep -iE "OPENCODE|OPENAI|ANTHROPIC|MODEL|ZEN|GO_" | sed -E "s/(KEY|TOKEN)=.*/\1=<redacted>/"
+          ' 2>&1 | sed 's/^/LH:t|/'
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
