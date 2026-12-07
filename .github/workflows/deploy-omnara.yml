@@ -74,26 +74,20 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'hw21reboot') }}
+        if: ${{ contains(inputs.stage, 'hw21rec') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set -uo pipefail
+          sleep 100
           N=100.92.157.97
-          echo "LH:ghcr_cfg|$(talosctl -n $N get mc v1alpha1 -o yaml 2>/dev/null | grep -A3 'name: ghcr.io' | grep -E 'url:' | tr -d ' ')"
-          echo "=== reboot hw21 ==="
-          talosctl -n $N reboot --wait=false 2>&1 | tail -3 | sed 's/^/LH:reboot|/'
-          echo "reboot issued, waiting..."
-          sleep 120
-          for i in 1 2 3 4 5 6; do
-            K=$(talosctl -n $N service kubelet 2>&1 | grep -E 'STATE' | tr -d '\n' 2>/dev/null)
-            echo "LH:kubelet$i|$K"
-            echo "$K" | grep -q Running && break
-            sleep 20
-          done
-          kubectl get nodes --no-headers 2>&1 | sed 's/^/LH:node|/'
+          echo "LH:kubelet|$(talosctl -n $N service kubelet 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ' 2>/dev/null)"
+          echo "=== etcd members ==="
+          talosctl -n 100.127.163.22 get members 2>&1 | grep -iE 'controlplane|NODE' | sed 's/^/LH:m|/' | cut -c1-120
+          echo "=== nodes ==="
+          kubectl get nodes --no-headers 2>&1 | sed 's/^/LH:node|/' | head -8
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
