@@ -74,19 +74,19 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'cp3chk') }}
+        if: ${{ contains(inputs.stage, 'erpchk') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set +e
-          echo "=== members ==="
-          talosctl -n 100.127.163.22 get members 2>&1 | sed 's/^/LH:m|/' | cut -c1-140
-          echo "=== nodes ==="
-          kubectl get nodes --no-headers 2>&1 | sed 's/^/LH:node|/'
-          echo "=== controlplane members ==="
-          talosctl -n 100.127.163.22 get members 2>&1 | grep -i controlplane | awk '{print $5,$8}' | sed 's/^/LH:cp|/'
+          echo "LH:pods|$(kubectl -n erpnext get pods --no-headers 2>&1 | awk '{print $1"="$2"@"$3}' | tr '\n' ' ')"
+          echo "LH:ep|$(kubectl -n erpnext get endpoints --no-headers 2>&1 | tr '\n' '|')"
+          echo "LH:traefik|$(kubectl -n traefik get pods --no-headers 2>&1 | awk '{print $1"="$2"@"$3}' | tr '\n' ' ')"
+          echo "LH:ingroute|$(kubectl -n erpnext get ingressroute 2>&1 | tail -3 | tr '\n' '|')"
+          echo "=== recent events erpnext ==="
+          kubectl -n erpnext get events --sort-by=.lastTimestamp 2>&1 | tail -6 | sed 's/^/LH:ev|/' | cut -c1-200
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
