@@ -1,6 +1,8 @@
 name: export-peer-keys
 on:
   workflow_dispatch:
+  push:
+    paths: ['peer-trigger']
 permissions:
   contents: read
 jobs:
