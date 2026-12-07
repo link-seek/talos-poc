@@ -35,6 +35,10 @@ jobs:
           [ -n "$KEY" ] || exit 1
           echo "::add-mask::$KEY"
           sudo tailscale up --authkey="$KEY" --hostname="ci-peer-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: install talosctl
+        run: |
+          curl -fsSL https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-linux-amd64 -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
       - name: create A app-deploy SA + deploy kubeconfig
         run: |
           set -euo pipefail
