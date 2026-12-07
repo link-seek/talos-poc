@@ -8,29 +8,34 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.PEER_SYNC_TOKEN }}
+      A_TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      A_KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
     steps:
-      - name: export A admin keys + create app-deploy SA
-        env:
-          TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
-          KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
+      - name: sync A admin keys to B repo
         run: |
           set -euo pipefail
-          gh secret set --repo link-seek/talos-ops A_TALOSCONFIG_ADMIN_B64 --body "$TALOSCONFIG_B64"
-          gh secret set --repo link-seek/talos-ops A_KUBECONFIG_ADMIN_B64 --body "$KUBECONFIG_B64"
-          echo "$KUBECONFIG_B64" | base64 -d > /tmp/kubeconfig && chmod 600 /tmp/kubeconfig
-          export KUBECONFIG=/tmp/kubeconfig
+          [ -n "$A_TALOSCONFIG_B64" ] && [ -n "$A_KUBECONFIG_B64" ]
+          gh secret set --repo link-seek/talos-ops A_TALOSCONFIG_ADMIN_B64 --body "$A_TALOSCONFIG_B64"
+          gh secret set --repo link-seek/talos-ops A_KUBECONFIG_ADMIN_B64 --body "$A_KUBECONFIG_B64"
+      - name: create A app-deploy SA + deploy kubeconfig
+        run: |
+          set -euo pipefail
+          printf '%s' "$A_KUBECONFIG_B64" | base64 -d > /tmp/a.kubeconfig
+          chmod 600 /tmp/a.kubeconfig; export KUBECONFIG=/tmp/a.kubeconfig
           kubectl -n kube-system get sa app-deployer >/dev/null 2>&1 || kubectl -n kube-system create sa app-deployer
           for ns in gateway omnara opencode-team opencode-xieyucheng opencode-yingxin; do
             kubectl get ns "$ns" >/dev/null 2>&1 || continue
             kubectl -n "$ns" create rolebinding app-deployer-edit --clusterrole=edit --serviceaccount=kube-system:app-deployer --dry-run=client -o yaml | kubectl apply -f -
           done
           kubectl create clusterrolebinding app-deployer-view --clusterrole=view --serviceaccount=kube-system:app-deployer --dry-run=client -o yaml | kubectl apply -f -
-          export TOKEN=$(kubectl -n kube-system create token app-deployer --duration=2160h)
-          python3 - <<'PY'
-import yaml,os
-c=yaml.safe_load(open('/tmp/kubeconfig'))
-u=c['users'][0]['user']; u.pop('client-certificate-data',None); u.pop('client-key-data',None); u['token']=os.environ['TOKEN']
-open('/tmp/deploy-kubeconfig','w').write(yaml.safe_dump(c))
+          TOKEN="$(kubectl -n kube-system create token app-deployer --duration=2160h)"
+          TOKEN="$TOKEN" python3 - <<'PY'
+import os,yaml
+cfg=yaml.safe_load(open('/tmp/a.kubeconfig'))
+u=cfg['users'][0]['user']
+for k in ['client-certificate-data','client-key-data','client-certificate','client-key']: u.pop(k,None)
+u['token']=os.environ['TOKEN']
+yaml.safe_dump(cfg,open('/tmp/a-deploy.kubeconfig','w'))
 PY
-          base64 -w0 /tmp/deploy-kubeconfig > /tmp/dep.b64
+          base64 -w0 /tmp/a-deploy.kubeconfig > /tmp/dep.b64
           gh secret set --repo link-seek/talos-ops A_KUBECONFIG_DEPLOY_B64 --body "$(cat /tmp/dep.b64)"
