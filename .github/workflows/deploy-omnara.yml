@@ -74,20 +74,23 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'hw21rec') }}
+        if: ${{ contains(inputs.stage, 'hw21rec2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
           set -uo pipefail
-          sleep 100
           N=100.92.157.97
+          sleep 60
           echo "LH:kubelet|$(talosctl -n $N service kubelet 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ' 2>/dev/null)"
-          echo "=== etcd members ==="
-          talosctl -n 100.127.163.22 get members 2>&1 | grep -iE 'controlplane|NODE' | sed 's/^/LH:m|/' | cut -c1-120
+          echo "=== kubelet svc events ==="
+          talosctl -n $N service kubelet 2>&1 | grep -iE 'EVENTS|pull|download|Prepar' | tail -3 | sed 's/^/LH:ev|/' | cut -c1-300
+          echo "=== pull logs ==="
+          talosctl -n $N logs controller-runtime 2>&1 | grep -iE 'kubelet|ghcr|pull|download|layer' | tail -5 | sed 's/^/LH:crl|/' | cut -c1-300
           echo "=== nodes ==="
-          kubectl get nodes --no-headers 2>&1 | sed 's/^/LH:node|/' | head -8
+          kubectl get nodes --no-headers 2>&1 | grep -E 'talos-hw21|NAME' | sed 's/^/LH:node|/'
+          kubectl get node talos-hw21 --no-headers 2>&1 | sed 's/^/LH:hw21node|/'
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
