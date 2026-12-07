@@ -74,27 +74,18 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'yxfix3') }}
+        if: ${{ contains(inputs.stage, 'hw21cp2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
-          echo "LH:=== flux cli ==="
-          command -v flux || echo "LH: no-flux-cli"
-          echo "LH:=== talos-poc inventory (opencode entries) ==="
-          kubectl -n flux-system get kustomization talos-poc -o jsonpath='{range .status.inventory.entries[*]}{.id}{"\n"}{end}' 2>&1 | grep -i opencode | sed 's/^/LH: /'
-          echo "LH:=== inventory line count ==="
-          kubectl -n flux-system get kustomization talos-poc -o jsonpath='{range .status.inventory.entries[*]}{.id}{"\n"}{end}' 2>&1 | wc -l | sed 's/^/LH: count=/'
-          echo "LH:=== per-kustomization opencode count ==="
-          for k in talos-poc talos-poc-flannel-mtu talos-poc-ingress talos-poc-kyverno talos-poc-metrics; do n=$(kubectl -n flux-system get kustomization $k -o jsonpath='{range .status.inventory.entries[*]}{.id}{"\n"}{end}' 2>/dev/null | grep -ci opencode); echo "LH: $k opencode_entries=$n"; done
-          echo "LH:=== reconcile talos-poc ==="
-          (flux reconcile kustomization talos-poc -n flux-system --with-source 2>&1 || kubectl -n flux-system annotate kustomization talos-poc reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite 2>&1) | sed 's/^/LH: /'
-          sleep 25
-          echo "LH:=== deploy LITELLM after reconcile ==="
-          kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' 2>&1 | grep LITELLM | sed 's/^/LH: /'
-          echo "LH:=== pod after reconcile ==="
-          kubectl -n opencode-yingxin get pods 2>&1 | sed 's/^/LH: /'
+          set -uo pipefail
+          echo "LH:nodes|$(kubectl get nodes --no-headers 2>&1 | awk '{print $1"="$2}' | tr '\n' ' ')"
+          echo "LH:cp_nodes|$(kubectl get nodes -o jsonpath='{range .items[?(@.metadata.labels.node-role\.kubernetes\.io/control-plane)]}{.metadata.name}{\" \"}{end}' 2>&1)"
+          echo "=== talos members ==="
+          talosctl -n 100.127.163.22 get members 2>&1 | sed 's/^/LH:m|/' | head -12
+          echo "LH:hw21_svc|$(talosctl -n 192.168.1.21 service kubelet 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ')"
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
