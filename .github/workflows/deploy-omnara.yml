@@ -74,18 +74,29 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'hw21kube') }}
+        if: ${{ contains(inputs.stage, 'yxfix4') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
-          set -uo pipefail
-          N=100.92.157.97
-          echo "LH:svc|$(talosctl -n $N service kubelet 2>&1 | tr '\n' '|' | cut -c1-500)"
-          echo "LH:cri|$(talosctl -n $N service cri 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ')"
-          echo "=== controller-runtime kubelet-related ==="
-          talosctl -n $N logs controller-runtime 2>&1 | grep -iE 'kubelet|pull|registry|unauthor|error|fail|swr|daocloud' | tail -14 | sed 's/^/LH:crl|/'
+          echo "LH:=== deploy container env (yingxin LITELLM) ==="
+          kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' 2>&1 | grep -E 'LITELLM' | sed 's/^/LH: /' || echo "LH: none"
+          echo "LH:=== initContainer env ==="
+          kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .spec.template.spec.initContainers[*]}{.name}:{range .env[*]}{.name}={.value};{end}{"\n"}{end}' 2>&1 | sed 's/^/LH: /' || true
+          echo "LH:=== pods ==="
+          kubectl -n opencode-yingxin get pods -o wide 2>&1 | sed 's/^/LH: /' || true
+          echo "LH:=== helmreleases (expect none) ==="
+          kubectl -n flux-system get helmreleases -A 2>&1 | sed 's/^/LH: /' || true
+          echo "LH:=== reconcile talos-poc via annotate (no flux cli) ==="
+          kubectl -n flux-system annotate kustomization talos-poc reconcile.fluxcd.io/requestedAt="$(date +%s)" --overwrite 2>&1 | sed 's/^/LH: /' || true
+          sleep 25
+          echo "LH:=== kustomization ready ==="
+          kubectl -n flux-system get kustomization talos-poc -o jsonpath='{.status.conditions[?(@.type=="Ready")].status} | {.status.conditions[?(@.type=="Ready")].message}{"\n"}' 2>&1 | sed 's/^/LH: /' || true
+          echo "LH:=== deploy LITELLM after reconcile ==="
+          kubectl -n opencode-yingxin get deploy opencode -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}={.value}{"\n"}{end}' 2>&1 | grep LITELLM | sed 's/^/LH: /' || true
+          echo "LH:=== pods after reconcile ==="
+          kubectl -n opencode-yingxin get pods 2>&1 | sed 's/^/LH: /' || true
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
