@@ -45,7 +45,7 @@ jobs:
           mkdir -p ~/.talos
           printf '%s' "$A_TALOSCONFIG_B64" | base64 -d > ~/.talos/config
           chmod 600 ~/.talos/config
-          talosctl -e 100.127.163.22 -n 100.127.163.22 kubeconfig /tmp/a.kubeconfig
+          talosctl -e 100.92.157.97 -n 100.92.157.97 kubeconfig /tmp/a.kubeconfig
           chmod 600 /tmp/a.kubeconfig; export KUBECONFIG=/tmp/a.kubeconfig
           kubectl -n kube-system get sa app-deployer >/dev/null 2>&1 || kubectl -n kube-system create sa app-deployer
           for ns in gateway omnara opencode-team opencode-xieyucheng opencode-yingxin; do
