@@ -74,7 +74,7 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'hw21rec2') }}
+        if: ${{ contains(inputs.stage, 'hw21pull2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
@@ -82,15 +82,12 @@ jobs:
         run: |
           set -uo pipefail
           N=100.92.157.97
-          sleep 60
-          echo "LH:kubelet|$(talosctl -n $N service kubelet 2>&1 | grep -E 'STATE|HEALTH' | tr '\n' ' ' 2>/dev/null)"
-          echo "=== kubelet svc events ==="
-          talosctl -n $N service kubelet 2>&1 | grep -iE 'EVENTS|pull|download|Prepar' | tail -3 | sed 's/^/LH:ev|/' | cut -c1-300
-          echo "=== pull logs ==="
-          talosctl -n $N logs controller-runtime 2>&1 | grep -iE 'kubelet|ghcr|pull|download|layer' | tail -5 | sed 's/^/LH:crl|/' | cut -c1-300
-          echo "=== nodes ==="
-          kubectl get nodes --no-headers 2>&1 | grep -E 'talos-hw21|NAME' | sed 's/^/LH:node|/'
-          kubectl get node talos-hw21 --no-headers 2>&1 | sed 's/^/LH:hw21node|/'
+          echo "=== image list kubelet ==="
+          talosctl -n $N image list 2>&1 | grep -i kubelet | sed 's/^/LH:img|/' | cut -c1-160
+          echo "=== cri logs (pull) ==="
+          talosctl -n $N logs cri 2>&1 | grep -iE 'kubelet|ghcr|pull|error|unauthor|timeout|download' | tail -10 | sed 's/^/LH:cri|/' | cut -c1-220
+          echo "=== test daocloud ghcr pull (bypasses swr) ==="
+          timeout 90 talosctl -n $N image pull ghcr.m.daocloud.io/siderolabs/kubelet:v1.37.1 2>&1 | tail -2 | sed 's/^/LH:dc|/' | cut -c1-200
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
