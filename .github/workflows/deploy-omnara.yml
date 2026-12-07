@@ -74,7 +74,7 @@ jobs:
           sed -i "s|https://${CP_IP}:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
           echo "KUBECONFIG=/tmp/admin.kubeconfig" >> "$GITHUB_ENV"
       - name: ops-stage
-        if: ${{ contains(inputs.stage, 'occonfig') }}
+        if: ${{ contains(inputs.stage, 'occfg2') }}
         env:
           OCSEC: ${{ secrets.OC_SECRETS_B64 }}
           OCTOK: ${{ secrets.OPENCODE_TUNNEL_TOKEN }}
@@ -83,10 +83,10 @@ jobs:
           set -uo pipefail
           POD=$(kubectl -n opencode-yingxin get pods -o name 2>/dev/null | grep -v Terminating | head -1)
           kubectl -n opencode-yingxin exec $POD -c opencode -- sh -c '
-          echo "=== config files ==="; for f in /root/.config/opencode/opencode.json /root/.config/opencode/config.json /etc/opencode/opencode.json /home/*/.config/opencode/opencode.json; do [ -f "$f" ] && { echo "--- $f ---"; cat "$f"; }; done
-          echo "=== auth ==="; for a in /root/.local/share/opencode/auth.json /root/.config/opencode/auth.json; do [ -f "$a" ] && { echo "--- $a ---"; head -c 400 "$a"; }; done
-          echo "=== env OPENCODE/AI ==="; env | grep -iE "OPENCODE|OPENAI|ANTHROPIC|MODEL|ZEN|GO_" | sed -E "s/(KEY|TOKEN)=.*/\1=<redacted>/"
-          ' 2>&1 | sed 's/^/LH:t|/'
+          F=/root/.config/opencode/opencode.json
+          echo "=== provider baseURLs & names & models keys ==="
+          grep -nE "\"[a-z0-9_-]+\": \{|\"baseURL\"|\"name\"|\"model\"|\"small_model\"|\"apiKey\"" "$F" | sed -E "s/(apiKey.*)(\{env:[A-Z_]+\})/\1\2/" | head -120
+          ' 2>&1 | sed 's/^/LH:/' | head -140
       - name: ensure secrets
         if: ${{ env.MODE == 'apply' }}
         run: |
