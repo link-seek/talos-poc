@@ -4,3 +4,4 @@ resources:
   - kyverno-policy.yaml
   - demo
   - omnara
+  - gpt-go-policy
