@@ -12,6 +12,7 @@ jobs:
       GH_TOKEN: ${{ secrets.PEER_SYNC_TOKEN }}
       A_TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
       A_KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
     steps:
       - name: sync A admin keys to B repo
         run: |
@@ -19,6 +20,14 @@ jobs:
           [ -n "$A_TALOSCONFIG_B64" ] && [ -n "$A_KUBECONFIG_B64" ]
           gh secret set --repo link-seek/talos-ops A_TALOSCONFIG_ADMIN_B64 --body "$A_TALOSCONFIG_B64"
           gh secret set --repo link-seek/talos-ops A_KUBECONFIG_ADMIN_B64 --body "$A_KUBECONFIG_B64"
+      - name: join tailnet
+        run: |
+          set -euo pipefail
+          curl -fsSL https://tailscale.com/install.sh | sh
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":3600}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c "import json,sys;print(json.load(sys.stdin).get('key',''))")"
+          [ -n "$KEY" ] || exit 1
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-peer-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
       - name: create A app-deploy SA + deploy kubeconfig
         run: |
           set -euo pipefail
