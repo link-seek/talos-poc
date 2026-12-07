@@ -16,23 +16,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: azure/setup-kubectl@v4
         with: { version: v1.33.0 }
-      - name: install talosctl
+      - name: install talosctl + tailscale
         run: |
           set -euo pipefail
           V="$(cat talos/version)"
           curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
           chmod +x /usr/local/bin/talosctl
-      - name: restore talosconfig + kubeconfig
-        env: { KUBECONFIG: /tmp/admin.kubeconfig }
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.talos
-          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
-          chmod 600 "$TALOSCONFIG"
-          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
-          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/admin.kubeconfig
-          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
-          echo "CP_EP=$CP_EP" >> "$GITHUB_ENV"
+          curl -fsSL https://tailscale.com/install.sh | sh
       - name: join tailnet (ephemeral)
         run: |
           set -euo pipefail
@@ -44,6 +34,17 @@ jobs:
           [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
           echo "::add-mask::$KEY"
           sudo tailscale up --authkey="$KEY" --hostname="ci-diag-gpt-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: restore talosconfig + kubeconfig
+        env: { KUBECONFIG: /tmp/admin.kubeconfig }
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/admin.kubeconfig
+          echo "CP_EP=$CP_EP" >> "$GITHUB_ENV"
       - name: before state
         env: { KUBECONFIG: /tmp/admin.kubeconfig }
         run: |
