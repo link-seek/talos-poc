@@ -1,0 +1,28 @@
+name: a-dropkey
+# 明文下发 A admin 凭据（用户明确要求，用完即删）：artifact 仅传本次 run，用后删除。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  drop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
+    steps:
+      - name: pack
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/drop && cd /tmp/drop
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > talosconfig
+          printf '%s' "$KUBECONFIG_B64" | base64 -d > kubeconfig
+          chmod 600 talosconfig kubeconfig
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: a-creds
+          path: /tmp/drop/
+          retention-days: 1
+          if-no-files-found: error
