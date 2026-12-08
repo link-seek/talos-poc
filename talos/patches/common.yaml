@@ -17,11 +17,15 @@ endpoints:
 apiVersion: v1alpha1
 kind: RegistryMirrorConfig
 name: ghcr.io
-# Flux 控制器只从 SWR 拉；daocloud 对 ghcr 限速到 ~10KB/s，重建会卡死。
-# SWR 镜像在 fluxcd 命名空间，仓库路径与 ghcr 一致（fluxcd/<name>）。
+# SWR 优先（fluxcd/ 镜像在 SWR 有同路径命名空间镜像）。
+# 必须保留 daocloud fallback 且 skipFallback:false：kubelet 镜像（siderolabs/kubelet）
+# 不在 SWR，SWR 匿名返回 401，skipFallback:true 会导致 kubelet 拉不起镜像
+#（2026-12-08 东京 dxp-hrb/edk-lpt kubelet Failed 实锤；.76 靠热修 fallback 恢复）。
+# fallback 只在 SWR 失败时触发，正常 Flux 拉取仍走 SWR。
 endpoints:
   - url: https://swr.cn-north-9.myhuaweicloud.com
-skipFallback: true
+  - url: https://ghcr.m.daocloud.io
+skipFallback: false
 ---
 apiVersion: v1alpha1
 kind: RegistryMirrorConfig
