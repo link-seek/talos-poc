@@ -1,0 +1,56 @@
+name: a-diag
+# A 只读诊断：节点 / Longhorn / etcd / 东京 kubelet 现状，一次收齐。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with: {version: v1.33.0}
+      - name: install tools
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-adiag-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig via talos
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          echo "CP_EP=$CP_EP" >> "$GITHUB_ENV"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
+      - name: collect
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          echo "===== nodes ====="; kubectl get nodes -o wide || true
+          echo "===== non-running pods ====="; kubectl get pods -A --no-headers | grep -vE 'Running|Completed' | head -50 || echo ALL-RUNNING
+          echo "===== longhorn pods ====="; kubectl -n longhorn-system get pods -o wide || true
+          echo "===== longhorn volumes ====="; kubectl -n longhorn-system get volumes.longhorn.io -o wide || true
+          echo "===== manager describe ====="; kubectl -n longhorn-system describe deploy/longhorn-manager | tail -30 || true
+          echo "===== manager logs ====="; kubectl -n longhorn-system logs deploy/longhorn-manager --tail=60 || true
+          echo "===== csi ====="; kubectl -n longhorn-system get pods -o name | grep csi | head; for p in $(kubectl -n longhorn-system get pods -o name | grep csi | head -4); do echo "-- $p"; kubectl -n longhorn-system logs "$p" --tail=20 2>&1 | tail -5 || true; done
+          echo "===== etcd ====="; talosctl -e "$CP_EP" -n "$CP_EP" etcd status || true
+          echo "===== tokyo kubelet ====="; for n in talos-dxp-hrb talos-edk-lpt; do ep="$(python3 talos/scripts/talnet-ip.py "$n" || true)"; [ -n "$ep" ] && { echo "-- $n ($ep)"; talosctl -e "$ep" -n "$ep" services 2>&1 | head -15 || true; }; done
