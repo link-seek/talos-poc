@@ -75,6 +75,13 @@ jobs:
           [ -n "$EP" ] || { echo "FAIL: 解析 $HOSTNAME_ 失败"; exit 1; }
           echo "EP=$EP" >> "$GITHUB_ENV"
           echo "target $HOSTNAME_ -> $EP"
+      - name: kubeconfig via .76 (for drain)
+        run: |
+          set -euo pipefail
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
+          echo "kubeconfig OK"
       - name: etcd snapshot on .76
         if: ${{ env.SNAPSHOT_CP == 'true' }}
         env: {KUBECONFIG: /tmp/na}
@@ -84,6 +91,8 @@ jobs:
           talosctl -e "$CP_EP" -n "$CP_EP" etcd snapshot "/tmp/etcd-pre-upgrade-$HOSTNAME_-$(date +%Y%m%d-%H%M%S).db"
           ls -la /tmp/etcd-*.db
       - name: upgrade
+        env:
+          KUBECONFIG: /tmp/a-admin.kubeconfig
         run: |
           set -euo pipefail
           IMG="$IMAGE"
