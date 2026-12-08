@@ -75,30 +75,27 @@ jobs:
           [ -n "$EP" ] || { echo "FAIL: 解析 $HOSTNAME_ 失败"; exit 1; }
           echo "EP=$EP" >> "$GITHUB_ENV"
           echo "target $HOSTNAME_ -> $EP"
-      - name: kubeconfig via .76 (for drain)
+      - name: controlplane endpoint (drain 经它取 kubeconfig，绝不能指向 worker 本身)
         run: |
           set -euo pipefail
           CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
-          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
-          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
-          echo "kubeconfig OK"
+          [ -n "$CP_EP" ] || { echo "FAIL: .76 解析失败"; exit 1; }
+          echo "CP_EP=$CP_EP" >> "$GITHUB_ENV"
+          echo "drain endpoint: $CP_EP"
       - name: etcd snapshot on .76
         if: ${{ env.SNAPSHOT_CP == 'true' }}
-        env: {KUBECONFIG: /tmp/na}
         run: |
           set -euo pipefail
           CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
           talosctl -e "$CP_EP" -n "$CP_EP" etcd snapshot "/tmp/etcd-pre-upgrade-$HOSTNAME_-$(date +%Y%m%d-%H%M%S).db"
           ls -la /tmp/etcd-*.db
       - name: upgrade
-        env:
-          KUBECONFIG: /tmp/a-admin.kubeconfig
         run: |
           set -euo pipefail
           IMG="$IMAGE"
           if [ -z "$IMG" ]; then IMG="factory.talos.dev/metal-installer/$(cat talos/schematic-id):$(cat talos/version)"; fi
-          echo "upgrading $HOSTNAME_ ($EP) image=$IMG"
-          talosctl -e "$EP" -n "$EP" upgrade --image "$IMG" --wait --timeout 10m
+          echo "upgrading $HOSTNAME_ ($EP) via CP ($CP_EP) image=$IMG"
+          talosctl -e "$CP_EP" -n "$EP" upgrade --image "$IMG" --wait --timeout 10m
           echo "== $HOSTNAME_ services =="
           sleep 20
           talosctl -e "$EP" -n "$EP" services || true
