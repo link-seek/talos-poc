@@ -5,3 +5,30 @@ resources:
   - demo
   - omnara
   - gpt-go-policy
+
+# Phase 1（#174）：把无状态应用从 host-192-168-1-76 疏散到其他节点。
+# .76 同时承载 68 个 pod + Longhorn 主副本，是当前的瓶颈点。
+# 用 preferred（软约束）：优先离开 .76，但资源不足时仍允许回落，避免 Pending。
+patches:
+  - target: {kind: Deployment, name: demo-web, namespace: poc-demo}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/affinity
+        value:
+          nodeAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - {key: kubernetes.io/hostname, operator: NotIn, values: [host-192-168-1-76]}
+  - target: {kind: Deployment, name: (api|worker|web|maintenance), namespace: omnara}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/affinity
+        value:
+          nodeAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - {key: kubernetes.io/hostname, operator: NotIn, values: [host-192-168-1-76]}
