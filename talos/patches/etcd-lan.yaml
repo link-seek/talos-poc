@@ -1,9 +1,9 @@
 # etcd peer 通信固定走稳定内网 192.168.1.0/24，不再随 tailscale 动态 IP 漂移。
 # 背景（2026-12-08）：.76 重装后 tailnet IP 漂移（100.127.163.22→100.103.138.13），
 # peer URL 仍写旧 IP → etcd 无 quorum → 控制面宕机 ~5h。
-# 只挂给 controlplane（见 gen-configs.sh）；应用到 .76 需要重启 etcd，排 T1 窗口执行。
-apiVersion: v1alpha1
-kind: ClusterConfig
-etcd:
-  advertisedSubnets:
-    - 192.168.1.0/24
+# 裸 merge 片（合入 cluster 段）；只挂给 controlplane（见 gen-configs.sh）。
+# 应用到 .76 需要重启 etcd，排 T1 窗口执行。
+cluster:
+  etcd:
+    advertisedSubnets:
+      - 192.168.1.0/24
