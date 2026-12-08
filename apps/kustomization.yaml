@@ -21,7 +21,7 @@ patches:
                 preference:
                   matchExpressions:
                     - {key: kubernetes.io/hostname, operator: NotIn, values: [host-192-168-1-76]}
-  - target: {kind: Deployment, name: (api|worker|web|maintenance), namespace: omnara}
+  - target: {kind: Deployment, name: (api|worker|web|maintenance|cloudflared), namespace: omnara}
     patch: |-
       - op: add
         path: /spec/template/spec/affinity
