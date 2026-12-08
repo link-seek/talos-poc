@@ -1,0 +1,54 @@
+name: peer-probe-b
+# 一次性探测（只读）：GitHub runner 能否经 tailnet 访问 B 集群 API。
+# 目的：决定 "A admin 挂载到 ops-oc" 的 bootstrap 是否可全自动完成。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      B_KUBECONFIG_B64: ${{ secrets.B_KUBECONFIG_ADMIN_B64 }}
+    steps:
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          curl -fsSL https://tailscale.com/install.sh | sh
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" \
+            -H 'Content-Type: application/json' \
+            -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' \
+            https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c "import json,sys;print(json.load(sys.stdin).get('key',''))")"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-bprobe-$GITHUB_RUN_ID" --accept-routes=true --accept-dns=false
+          tailscale status | head -20
+      - name: resolve B cp tailnet ip
+        run: |
+          set -euo pipefail
+          TS_IP="$(tailscale status --json | python3 -c "
+import json,sys
+d=json.load(sys.stdin)
+peers=[p for p in d.get('Peer',{}).values() if p.get('HostName','').startswith('talos-ops-cp')]
+print(peers[0]['TailscaleIPs'][0] if peers else '')")"
+          echo "B_TS_IP=$TS_IP" >> "$GITHUB_ENV"
+          echo "B cp tailnet ip = ${TS_IP:-<not found>}"
+      - name: probe api endpoints
+        run: |
+          for EP in "${B_TS_IP:-}" 192.168.1.69; do
+            [ -n "$EP" ] || continue
+            code="$(timeout 8 curl -sk -o /dev/null -w '%{http_code}' "https://$EP:6443/healthz" || echo TIMEOUT)"
+            echo "https://$EP:6443/healthz -> $code"
+          done
+      - name: kubectl read-only over tailnet
+        if: env.B_TS_IP != ''
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.kube
+          printf '%s' "$B_KUBECONFIG_B64" | base64 -d | sed "s#https://[0-9.]*:6443#https://$B_TS_IP:6443#" > ~/.kube/config
+          chmod 600 ~/.kube/config
+          kubectl config view --minify | grep -E 'server:' || true
+          kubectl --insecure-skip-tls-verify get ns
+          kubectl --insecure-skip-tls-verify -n ops-oc get deploy,pod -o wide
