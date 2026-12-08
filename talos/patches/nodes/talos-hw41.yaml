@@ -1,0 +1,26 @@
+# hw41：第三 CP（192.168.1.41），T2 由 EulerOS+k3s 重装为 Talos（#117）。
+# 与 .76 同构：HostnameConfig / KubeSpan EIP / KubeNodeConfig / certSANs。
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: off
+hostname: talos-hw41
+---
+apiVersion: v1alpha1
+kind: KubeSpanEndpointsConfig
+extraAnnouncedEndpoints:
+  - 121.37.127.182:5180
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  topology.kubernetes.io/region: cn-north-9
+nodeIP:
+  validSubnets:
+    - 192.168.1.0/24
+---
+machine:
+  certSANs:
+    - 192.168.1.41
+    - 121.37.127.182
+    - 127.0.0.1
+    - 100.64.0.0/10
