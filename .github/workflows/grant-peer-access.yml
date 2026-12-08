@@ -1,0 +1,116 @@
+name: grant-peer-access
+# 授予"对端操作能力"（可重复执行，用于轮换/撤销）。
+#   target=a-opencode : 把 B 的 kubeconfig 给 A 集群里的 opencode（让 A 能修 B）
+#   target=b-opsoc    : 把 B 的 app-deploy kubeconfig 给 ops-oc（让维护台有日常权限）
+# scope=deploy : B app-deploy（推荐：ops-oc ns 写 + 全局只读）
+# scope=admin  : B admin（仅救援用，用完请撤销）
+# 凭据只在 runner 内存里解码，写入集群 Secret；日志不打印内容。
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "a-opencode | b-opsoc"
+        type: choice
+        options: [a-opencode, b-opsoc]
+        required: true
+      scope:
+        description: "deploy | admin"
+        type: choice
+        options: [deploy, admin]
+        default: deploy
+      mount:
+        description: "true=同时补挂载到 Deployment；false=只建 Secret"
+        type: choice
+        options: ["true", "false"]
+        default: "true"
+      revoke:
+        description: "true=撤销（删除 Secret 与挂载）"
+        type: choice
+        options: ["false", "true"]
+        default: "false"
+permissions:
+  contents: read
+concurrency:
+  group: grant-peer-access
+  cancel-in-progress: false
+jobs:
+  grant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      B_KUBECONFIG_ADMIN_B64: ${{ secrets.B_KUBECONFIG_ADMIN_B64 }}
+      B_KUBECONFIG_DEPLOY_B64: ${{ secrets.B_KUBECONFIG_DEPLOY_B64 }}
+      TARGET: ${{ inputs.target }}
+      SCOPE: ${{ inputs.scope }}
+      MOUNT: ${{ inputs.mount }}
+      REVOKE: ${{ inputs.revoke }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with: {version: v1.33.0}
+      - name: install tools
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-grant-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: resolve targets
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > ~/.talos/config
+          chmod 600 ~/.talos/config
+          CP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP" -n "$CP" kubeconfig /tmp/a.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP}:6443|g" /tmp/a.kubeconfig
+          echo "KUBECONFIG=/tmp/a.kubeconfig" >> "$GITHUB_ENV"
+          case "$TARGET" in
+            a-opencode) echo "NS=opencode-xieyucheng"; echo "DEP=opencode";  echo "SECRET=b-kubeconfig" ;;
+            b-opsoc)    echo "NS=ops-oc";              echo "DEP=ops-oc";    echo "SECRET=ops-oc-deploy-kubeconfig" ;;
+            *) echo "FAIL: unknown target"; exit 1 ;;
+          esac >> "$GITHUB_ENV"
+          echo "target=$TARGET ns=$NS dep=$DEP secret=$SECRET scope=$SCOPE revoke=$REVOKE"
+      - name: revoke
+        if: ${{ env.REVOKE == 'true' }}
+        run: |
+          set -euo pipefail
+          kubectl -n "$NS" delete secret "$SECRET" --ignore-not-found
+          kubectl -n "$NS" patch deploy "$DEP" --type=json \
+            -p '[{"op":"remove","path":"/spec/template/spec/volumes/-","value":{}}]' 2>/dev/null || true
+          echo "revoked: secret $SECRET deleted"
+      - name: grant
+        if: ${{ env.REVOKE != 'true' }}
+        run: |
+          set -euo pipefail
+          if [ "$SCOPE" = admin ]; then SRC="$B_KUBECONFIG_ADMIN_B64"; else SRC="$B_KUBECONFIG_DEPLOY_B64"; fi
+          [ -n "$SRC" ] || { echo "FAIL: 缺少对应 Secret（B_KUBECONFIG_${SCOPE}_B64）"; exit 1; }
+          printf '%s' "$SRC" | base64 -d > /tmp/b.kubeconfig
+          chmod 600 /tmp/b.kubeconfig
+          # 只打印非敏感指纹，便于审计
+          echo "client cert SHA256: $(openssl x509 -in <(kubectl config view --raw --minify --kubeconfig /tmp/b.kubeconfig -o jsonpath='{.users[0].user.client-certificate-data}' | base64 -d) -noout -fingerprint -sha256 | cut -d= -f2)"
+          kubectl -n "$NS" create secret generic "$SECRET" \
+            --from-file=kubeconfig=/tmp/b.kubeconfig --dry-run=client -o yaml | kubectl apply -f -
+          if [ "$MOUNT" = true ]; then
+            kubectl -n "$NS" patch deploy "$DEP" --type=strategic -p \
+              "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"$( [ "$TARGET" = a-opencode ] && echo opencode || echo ops-oc )\",\"env\":[{\"name\":\"KUBECONFIG\",\"value\":\"/root/.kube/config\"}],\"volumeMounts\":[{\"name\":\"peer-kube\",\"mountPath\":\"/root/.kube\",\"readOnly\":true}]}],\"volumes\":[{\"name\":\"peer-kube\",\"secret\":{\"secretName\":\"$SECRET\"}}]}}}}" \
+              --dry-run=client -o yaml | kubectl apply -f -
+            kubectl -n "$NS" rollout status deploy/"$DEP" --timeout=5m || true
+          fi
+          echo "granted: $TARGET scope=$SCOPE secret=$SECRET mounted=$MOUNT"
+      - name: verify
+        if: ${{ env.REVOKE != 'true' }}
+        run: |
+          set -euo pipefail
+          kubectl -n "$NS" get secret "$SECRET" -o name
+          kubectl -n "$NS" get deploy "$DEP" -o jsonpath='{.spec.template.spec.volumes[*].name}{"\n"}'
+          kubectl -n "$NS" get pods -o wide --no-headers | head -3
