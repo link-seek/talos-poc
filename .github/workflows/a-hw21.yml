@@ -41,6 +41,8 @@ jobs:
           echo "CP_EP=$CP_EP" >> "$GITHUB_ENV"
           printf "%s" "$TS_RESOLVE_PY_B64" | base64 -d > /tmp/hwresolve.py
           HW="$(python3 /tmp/hwresolve.py talos-hw21)"
+          [ -n "$HW" ] || { echo "FAIL: hw21 不在 tailnet"; exit 1; }
+          echo "HW=$HW" >> "$GITHUB_ENV"
           echo "hw21=$HW"
           talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
           sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
