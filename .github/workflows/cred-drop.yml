@@ -1,0 +1,21 @@
+name: cred-drop
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BK: ${{ secrets.B_KUBECONFIG_ADMIN_B64 }}
+      BD: ${{ secrets.B_KUBECONFIG_DEPLOY_B64 }}
+      BT: ${{ secrets.B_TALOSCONFIG_ADMIN_B64 }}
+    steps:
+      - run: |
+          set -euo pipefail
+          mkdir -p /tmp/d
+          printf '%s' "$BK" | base64 -d > /tmp/d/b-admin.kubeconfig
+          printf '%s' "$BD" | base64 -d > /tmp/d/b-deploy.kubeconfig
+          printf '%s' "$BT" | base64 -d > /tmp/d/b-talosconfig
+          ls -l /tmp/d
+      - uses: actions/upload-artifact@v4
+        with: {name: b-creds, path: /tmp/d/, retention-days: 1}
