@@ -197,11 +197,18 @@ spec:
               name: opencode-xieyucheng-env
         - name: KUBECONFIG
           value: /root/.kube/config
-        - name: KUBECONFIG_B64
+        - name: KUBECONFIG_DATA
           valueFrom:
             secretKeyRef:
               name: b-kubeconfig
               key: kubeconfig
+        - name: TALOSCONFIG
+          value: /root/.talos/config
+        - name: TALOSCONFIG_DATA
+          valueFrom:
+            secretKeyRef:
+              name: b-talosconfig
+              key: talosconfig
         image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:715f8d498d4fc081244cf3cb480a5604a97fc43f0aafc1e7c8e89152a795b29c
         imagePullPolicy: IfNotPresent
         livenessProbe:
@@ -244,6 +251,8 @@ spec:
         volumeMounts:
         - name: peer-kube
           mountPath: /root/.kube
+        - name: peer-talos
+          mountPath: /root/.talos
         - mountPath: /workspace
           name: prod-work
         - mountPath: /root/.local/share/opencode
@@ -309,11 +318,13 @@ spec:
         command:
         - sh
         - -c
-        - 'set -e; mkdir -p /root/.kube; umask 077; printf %s "$KUBECONFIG_B64" |
-          base64 -d > /root/.kube/config; echo "kubeconfig materialized: $(wc -c <
-          /root/.kube/config) bytes"'
+        - 'set -e; mkdir -p /root/.kube; umask 077; printf %s "$KUBECONFIG_DATA" >
+          /root/.kube/config; awk ''/^[ ]*server: /{print "    server: https://192.168.1.69:6443";
+          next} {print}'' /root/.kube/config > /tmp/k && mv /tmp/k /root/.kube/config;
+          grep -m1 "server:" /root/.kube/config; echo "kubeconfig $(wc -c < /root/.kube/config)
+          bytes"'
         env:
-        - name: KUBECONFIG_B64
+        - name: KUBECONFIG_DATA
           valueFrom:
             secretKeyRef:
               name: b-kubeconfig
@@ -321,6 +332,25 @@ spec:
         volumeMounts:
         - name: peer-kube
           mountPath: /root/.kube
+      - name: talosconfig
+        image: docker.m.daocloud.io/library/busybox:1.36
+        command:
+        - sh
+        - -c
+        - set -e; mkdir -p /root/.talos; umask 077; printf %s "$TALOSCONFIG_DATA"
+          > /root/.talos/config; awk '/^[ ]*- [0-9.]+$/{print "  - 192.168.1.69";
+          next} {print}' /root/.talos/config > /tmp/t && mv /tmp/t /root/.talos/config;
+          grep -A1 "endpoints:" /root/.talos/config | tail -1; echo "talosconfig $(wc
+          -c < /root/.talos/config) bytes"
+        env:
+        - name: TALOSCONFIG_DATA
+          valueFrom:
+            secretKeyRef:
+              name: b-talosconfig
+              key: talosconfig
+        volumeMounts:
+        - name: peer-talos
+          mountPath: /root/.talos
       restartPolicy: Always
       schedulerName: default-scheduler
       securityContext: {}
@@ -339,4 +369,6 @@ spec:
       - emptyDir: {}
         name: tools
       - name: peer-kube
+        emptyDir: {}
+      - name: peer-talos
         emptyDir: {}
