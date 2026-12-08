@@ -12,7 +12,7 @@ jobs:
       TS_API_KEY: ${{ secrets.TS_API_KEY }}
       TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
       TALOSCONFIG: /home/runner/.talos/config
-      POD_B64: YXBpVmVyc2lvbjogdjEKa2luZDogUG9kCm1ldGFkYXRhOgogIG5hbWU6IHZkYi1yby1pbnNwZWN0CiAgbmFtZXNwYWNlOiBsb25naG9ybi1zeXN0ZW0Kc3BlYzoKICBub2RlTmFtZTogaG9zdC0xOTItMTY4LTEtNzYKICByZXN0YXJ0UG9saWN5OiBOZXZlcgogIHRvbGVyYXRpb25zOgogIC0gb3BlcmF0b3I6IEV4aXN0cwogIGNvbnRhaW5lcnM6CiAgLSBuYW1lOiBpbnNwZWN0CiAgICBpbWFnZTogZG9ja2VyLm0uZGFvY2xvdWQuaW8vbGlicmFyeS9hbHBpbmU6My4yMAogICAgc2VjdXJpdHlDb250ZXh0OgogICAgICBwcml2aWxlZ2VkOiB0cnVlCiAgICBjb21tYW5kOiBbIi9iaW4vc2giLCItYyJdCiAgICBhcmdzOgogICAgLSB8CiAgICAgIGVjaG8gIj09IGJsa2lkID09IjsgYmxraWQgL2Rldi92ZGIgfHwgdHJ1ZQogICAgICBlY2hvICI9PSBybyBtb3VudCA9PSI7IG1rZGlyIC1wIC9tbnQvdmRiICYmIChtb3VudCAtbyBybyAvZGV2L3ZkYiAvbW50L3ZkYiAmJiBlY2hvIE1PVU5UX09LIHx8IGVjaG8gTU9VTlRfRkFJTCkKICAgICAgZWNobyAiPT0gdG9wID09IjsgbHMgLWxhIC9tbnQvdmRiIDI+L2Rldi9udWxsIHwgaGVhZCAtMjAKICAgICAgZWNobyAiPT0gbG9uZ2hvcm4gPT0iOyBscyAtbGEgL21udC92ZGIvbG9uZ2hvcm4gMj4vZGV2L251bGwgfCBoZWFkIC0xMAogICAgICBlY2hvICI9PSByZXBsaWNhcyA9PSI7IGxzIC9tbnQvdmRiL2xvbmdob3JuL3JlcGxpY2FzIDI+L2Rldi9udWxsIHwgaGVhZCAtMTIKICAgICAgZWNobyAiPT0gZGYgPT0iOyBkZiAtaCAvbW50L3ZkYiAyPi9kZXYvbnVsbCB8fCB0cnVlCiAgICB2b2x1bWVNb3VudHM6CiAgICAtIG5hbWU6IGRldgogICAgICBtb3VudFBhdGg6IC9kZXYKICB2b2x1bWVzOgogIC0gbmFtZTogZGV2CiAgICBob3N0UGF0aDoKICAgICAgcGF0aDogL2Rldgo=
+      POD_B64: YXBpVmVyc2lvbjogdjEKa2luZDogUG9kCm1ldGFkYXRhOgogIG5hbWU6IHZkYi1zaWcKICBuYW1lc3BhY2U6IGxvbmdob3JuLXN5c3RlbQpzcGVjOgogIG5vZGVOYW1lOiBob3N0LTE5Mi0xNjgtMS03NgogIHJlc3RhcnRQb2xpY3k6IE5ldmVyCiAgdG9sZXJhdGlvbnM6CiAgLSBvcGVyYXRvcjogRXhpc3RzCiAgY29udGFpbmVyczoKICAtIG5hbWU6IGluc3BlY3QKICAgIGltYWdlOiBkb2NrZXIubS5kYW9jbG91ZC5pby9saWJyYXJ5L2FscGluZTozLjIwCiAgICBzZWN1cml0eUNvbnRleHQ6CiAgICAgIHByaXZpbGVnZWQ6IHRydWUKICAgIGNvbW1hbmQ6IFsiL2Jpbi9zaCIsIi1jIl0KICAgIGFyZ3M6CiAgICAtIHwKICAgICAgZWNobyAiPT0gZGV2aWNlcyA9PSI7IGxzIC1sIC9kZXYvdmQqIDI+L2Rldi9udWxsCiAgICAgIGVjaG8gIj09IHBhcnRpdGlvbnMgPT0iOyBjYXQgL3Byb2MvcGFydGl0aW9ucwogICAgICBlY2hvICI9PSB2ZGIgZmlyc3QgMUsgaGV4ID09IjsgZGQgaWY9L2Rldi92ZGIgYnM9MTAyNCBjb3VudD0xIDI+L2Rldi9udWxsIHwgb2QgLUEgeCAtdCB4MXogfCBoZWFkIC04CiAgICAgIGVjaG8gIj09IHNpZ25hdHVyZXMgPT0iCiAgICAgIGZvciBvZmYgaW4gMCA1MTIgMTAyNCAyMDQ4IDQwOTY7IGRvCiAgICAgICAgZWNobyAiLS0gb2ZmPSRvZmYiOyBkZCBpZj0vZGV2L3ZkYiBicz0xIHNraXA9JG9mZiBjb3VudD02NCAyPi9kZXYvbnVsbCB8IG9kIC1jIHwgaGVhZCAtMwogICAgICBkb25lCiAgICAgIGVjaG8gIj09IGJsa2lkIC1wID09IjsgYmxraWQgLXAgL2Rldi92ZGIgfHwgZWNobyBOT19TSUdOQVRVUkUKICAgICAgZWNobyAiPT0gd2lwZWZzID09Ijsgd2lwZWZzIC1uIC9kZXYvdmRiIDI+JjEgfHwgdHJ1ZQogICAgdm9sdW1lTW91bnRzOgogICAgLSBuYW1lOiBkZXYKICAgICAgbW91bnRQYXRoOiAvZGV2CiAgdm9sdW1lczoKICAtIG5hbWU6IGRldgogICAgaG9zdFBhdGg6CiAgICAgIHBhdGg6IC9kZXYK
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-kubectl@v4
@@ -53,11 +53,11 @@ jobs:
           set -euo pipefail
           printf '%s' "$POD_B64" | base64 -d | kubectl apply -f -
           for _ in $(seq 1 24); do
-            s=$(kubectl -n longhorn-system get pod vdb-ro-inspect -o jsonpath='{.status.phase}' 2>/dev/null || echo none)
+            s=$(kubectl -n longhorn-system get pod vdb-sig -o jsonpath='{.status.phase}' 2>/dev/null || echo none)
             echo "phase=$s"
             [ "$s" = "Succeeded" ] && break
             [ "$s" = "Failed" ] && break
             sleep 10
           done
-          kubectl -n longhorn-system logs vdb-ro-inspect || true
-          kubectl -n longhorn-system delete pod vdb-ro-inspect --ignore-not-found --wait=false || true
+          kubectl -n longhorn-system logs vdb-sig || true
+          kubectl -n longhorn-system delete pod vdb-sig --ignore-not-found --wait=false || true
