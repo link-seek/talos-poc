@@ -1,0 +1,14 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: talos-poc-adopted
+  namespace: flux-system
+spec:
+  interval: 10m
+  # 纳管已存在的对象：回滚只停止管理，不删除线上资源
+  prune: false
+  wait: false
+  sourceRef:
+    kind: OCIRepository
+    name: talos-poc-manifests
+  path: ./apps-adopted
