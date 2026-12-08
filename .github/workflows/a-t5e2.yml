@@ -1,0 +1,70 @@
+name: a-t5e2
+# 只读：单卷/副本的 describe events + manager 日志中该卷相关行。
+on:
+  workflow_dispatch:
+    inputs:
+      volume:
+        description: "pvc-xxx"
+        required: true
+        default: "pvc-b9f16aa6-6986-4265-94f4-32743c4681e0"
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+      VOL: ${{ inputs.volume }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with: {version: v1.33.0}
+      - name: install tools
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-at5e2-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
+      - name: events
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          echo "===== volume describe ====="
+          kubectl -n longhorn-system describe "volumes.longhorn.io/$VOL" | tail -45
+          echo "===== replica describe ====="
+          R="$(kubectl -n longhorn-system get replicas.longhorn.io -o name | grep "$VOL" | head -1)"
+          echo "replica=$R"
+          kubectl -n longhorn-system describe "$R" | tail -35
+          echo "===== engine describe ====="
+          E="$(kubectl -n longhorn-system get engines.longhorn.io -o name | grep "$VOL" | head -1)"
+          echo "engine=$E"
+          kubectl -n longhorn-system describe "$E" | tail -35
+      - name: manager logs for vol
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          SHORT="$(echo "$VOL" | cut -c1-12)"
+          for p in $(kubectl -n longhorn-system get pods -l app=longhorn-manager -o name); do
+            echo "--- $p"
+            kubectl -n longhorn-system logs "$p" -c longhorn-manager --tail=3000 2>/dev/null | grep -iE "$VOL|$SHORT|no available|not ready|cannot|failed to (start|attach|schedule)|engine image" | tail -15 || echo "(no match)"
+          done
