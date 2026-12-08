@@ -1,0 +1,28 @@
+name: a-relay
+# 一次性中转：runner（国际带宽）下载 talosctl 二进制，经 artifact 中转到 ops-oc。用完即删。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          mkdir -p /tmp/relay
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /tmp/relay/talosctl
+          chmod +x /tmp/relay/talosctl
+          /tmp/relay/talosctl version --client
+          ls -la /tmp/relay/
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: talosctl
+          path: /tmp/relay/
+          retention-days: 1
+          if-no-files-found: error
