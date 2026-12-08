@@ -1,0 +1,66 @@
+name: a-t5x
+# T5：只读挂载 vdb1 并做本地 tar 备份（到 /var/lib/longhorn，vda 上）；同时读 Longhorn 磁盘路径。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+      POD_B64: YXBpVmVyc2lvbjogdjEKa2luZDogUG9kCm1ldGFkYXRhOgogIG5hbWU6IHZkYi1iawogIG5hbWVzcGFjZTogbG9uZ2hvcm4tc3lzdGVtCnNwZWM6CiAgbm9kZU5hbWU6IGhvc3QtMTkyLTE2OC0xLTc2CiAgcmVzdGFydFBvbGljeTogTmV2ZXIKICB0b2xlcmF0aW9uczoKICAtIG9wZXJhdG9yOiBFeGlzdHMKICBjb250YWluZXJzOgogIC0gbmFtZTogYmsKICAgIGltYWdlOiBkb2NrZXIubS5kYW9jbG91ZC5pby9saWJyYXJ5L2FscGluZTozLjIwCiAgICBzZWN1cml0eUNvbnRleHQ6CiAgICAgIHByaXZpbGVnZWQ6IHRydWUKICAgIGNvbW1hbmQ6IFsiL2Jpbi9zaCIsIi1jIl0KICAgIGFyZ3M6CiAgICAtIHwKICAgICAgc2V0IC1lCiAgICAgIFRTPSQoZGF0ZSArJXMpCiAgICAgIG1rZGlyIC1wIC9tbnQvcAogICAgICBtb3VudCAtbyBybyxub3JlY292ZXJ5IC9kZXYvdmRiMSAvbW50L3AgJiYgZWNobyBNT1VOVF9ST19PSwogICAgICBlY2hvICI9PSBjb250ZW50ID09IjsgbHMgL21udC9wIHwgaGVhZAogICAgICBlY2hvICI9PSByZXBsaWNhcyA9PSI7IGxzIC9tbnQvcC9yZXBsaWNhcyB8IHdjIC1sCiAgICAgIGVjaG8gIj09IHRhciA9PSIKICAgICAgdGFyIC1jemYgL2hvc3QtbG9uZ2hvcm4vcHJlLXJlY292ZXJ5LSRUUy50YXIuZ3ogLUMgL21udC9wIHJlcGxpY2FzIGxvbmdob3JuLWRpc2suY2ZnCiAgICAgIGxzIC1saCAvaG9zdC1sb25naG9ybi9wcmUtcmVjb3ZlcnktJFRTLnRhci5negogICAgICBlY2hvICI9PSB2ZXJpZnkgdGFyID09IgogICAgICB0YXIgLXR6ZiAvaG9zdC1sb25naG9ybi9wcmUtcmVjb3ZlcnktJFRTLnRhci5neiB8IHdjIC1sCiAgICAgIHRhciAtdHpmIC9ob3N0LWxvbmdob3JuL3ByZS1yZWNvdmVyeS0kVFMudGFyLmd6IHwgaGVhZCAtNQogICAgICBlY2hvICI9PSBzaGEyNTYgPT0iOyBzaGEyNTZzdW0gL2hvc3QtbG9uZ2hvcm4vcHJlLXJlY292ZXJ5LSRUUy50YXIuZ3oKICAgICAgdW1vdW50IC9tbnQvcAogICAgICBlY2hvIERPTkUKICAgIHZvbHVtZU1vdW50czoKICAgIC0gbmFtZTogZGV2CiAgICAgIG1vdW50UGF0aDogL2RldgogICAgLSBuYW1lOiBsaAogICAgICBtb3VudFBhdGg6IC9ob3N0LWxvbmdob3JuCiAgdm9sdW1lczoKICAtIG5hbWU6IGRldgogICAgaG9zdFBhdGg6CiAgICAgIHBhdGg6IC9kZXYKICAtIG5hbWU6IGxoCiAgICBob3N0UGF0aDoKICAgICAgcGF0aDogL3Zhci9saWIvbG9uZ2hvcm4K
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with: {version: v1.33.0}
+      - name: install tools
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-at5x-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          echo "CP_EP=$CP_EP" >> "$GITHUB_ENV"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
+      - name: longhorn disk path
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o yaml | sed -n '/disks:/,/status:/p' | head -30
+      - name: discovered volumes
+        run: |
+          set -euo pipefail
+          talosctl -e "$CP_EP" -n "$CP_EP" get discoveredvolumes | grep -E 'vdb|NAME' | head -10 || true
+      - name: backup
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          printf '%s' "$POD_B64" | base64 -d | kubectl apply -f -
+          for _ in $(seq 1 60); do
+            s=$(kubectl -n longhorn-system get pod vdb-bk -o jsonpath='{.status.phase}' 2>/dev/null || echo none)
+            echo "phase=$s"
+            [ "$s" = "Succeeded" ] && break
+            [ "$s" = "Failed" ] && break
+            sleep 10
+          done
+          kubectl -n longhorn-system logs vdb-bk || true
+          kubectl -n longhorn-system delete pod vdb-bk --ignore-not-found --wait=false || true
