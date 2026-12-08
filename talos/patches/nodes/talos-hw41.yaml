@@ -24,3 +24,17 @@ machine:
     - 121.37.127.182
     - 127.0.0.1
     - 100.64.0.0/10
+
+---
+# 专用数据盘（vdb 161GB）：XFS，挂载 /var/mnt/longhorn，供 Longhorn 副本使用。
+# 2026-12-08：与 .76 的 /var/mnt/seaweedfs 解耦，避免副本写在系统盘上。
+# 注意：Longhorn 侧该盘需带 tag "vdb"，与卷的 diskSelector 匹配（见 docs/storage-longhorn-layout.md）。
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: longhorn
+volumeType: disk
+provisioning:
+  diskSelector:
+    match: disk.dev_path == '/dev/vdb'
+filesystem:
+  type: xfs
