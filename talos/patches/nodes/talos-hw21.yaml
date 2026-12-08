@@ -1,0 +1,26 @@
+# hw21：第二 CP（192.168.1.21），2026-12-08 并回 etcd（T1）。
+# 与 .76 同构：HostnameConfig / KubeSpan EIP / KubeNodeConfig / certSANs。
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: off
+hostname: talos-hw21
+---
+apiVersion: v1alpha1
+kind: KubeSpanEndpointsConfig
+extraAnnouncedEndpoints:
+  - 121.37.127.187:5180
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  topology.kubernetes.io/region: cn-north-9
+nodeIP:
+  validSubnets:
+    - 192.168.1.0/24
+---
+machine:
+  certSANs:
+    - 192.168.1.21
+    - 121.37.127.187
+    - 127.0.0.1
+    - 100.64.0.0/10
