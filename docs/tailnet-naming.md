@@ -32,7 +32,52 @@
 3. tailnet 名与 K8s 名不对应（`talos-poc-cp` ↔ `host-192-168-1-76`）；
 4. 陈旧设备长期占用（离线 10h–1d 仍在），影响 `talnet-ip.py` 解析（脚本按 hostname 前缀匹配、优先 online）。
 
-## 2. 命名规范
+## 2. 设备身份：一台机器 = 一个设备（重复设备必须删，改名救不了）
+
+Tailscale 的设备身份由 **node key** 决定，**名字只是属性**。因此：
+
+| 情形 | 结果 | 处理 |
+|---|---|---|
+| 同一 node key 改 hostname | 设备名**原地更新**，不产生新设备 | 直接改（前提 `TS_AUTH_ONCE=false`） |
+| 节点重装 / 清 STATE / 换 key 后重新注册 | **新增一台设备**，旧设备以 offline 留存 → 出现 `X` 与 `X-1` | 改名无效，**必须删除旧设备** |
+| 同一台机器跑两个客户端（宿主 mesh + Talos 扩展） | 两个设备（不同用途） | 按用途分别命名，明确归属，不能同名 |
+
+**流程固定为：先去重（删旧设备）→ 再改名（原地更新）→ 最后验收。**
+
+### 2.1 去重判定
+
+1. 列出所有设备（含 offline）：
+   ```bash
+   tailscale status --json | jq -r '.Peer[] | [.HostName, .TailscaleIPs[0], (.Online|tostring), .LastSeen] | @tsv'
+   ```
+2. 对 `nodes.yaml` 中每台机器，确定其**当前**设备：满足「Online=true」且「该 IP 能连 Talos API 50000」；
+3. 其余同前缀且 offline 的，判定为陈旧设备；
+4. 删除前记录：设备名、IP、LastSeen、删除时间（写进跟踪 issue）。
+
+### 2.2 删除操作
+
+```bash
+# 管理台：Admin console → Machines → 选中陈旧设备 → Remove
+# 或 API（需 tailnet API key）
+curl -X DELETE "https://api.tailscale.com/api/v2/device/<deviceId>" \
+  -H "Authorization: Bearer $TS_API_KEY"
+```
+
+**删前必须确认该 IP 不是在用节点**（否则节点失联）：从任一在线节点执行
+`talosctl -e <ip> -n <ip> version`，能通即视为在用，不可删。
+
+### 2.3 去重后的期望状态
+
+| 对象 | 设备数 | 名字 |
+|---|---|---|
+| 每台 A 集群节点 | **恰好 1** | `hw-cn9-cp1` … |
+| B 集群节点 | 恰好 1 | `lb-cn9-cp1` |
+| 宿主 mesh 客户端 | 恰好 1 | `host-hw-cn9-mesh1` 等 |
+| CI | N（ephemeral 自动过期） | `ci-*` |
+
+**验收**：`非CI设备数 == A节点数 + B节点数 + 宿主数`，且**不允许存在 `*-1` 这类副本**。
+
+## 3. 命名规范
 
 ```
 <云>-<区域>-<角色><序号>          # 与 K8s 节点一致
@@ -48,7 +93,7 @@
 
 **标签（tag）** 与名字分离，沿用现有：`tag:kb-node`（K8s 节点）、`tag:github`（CI）、`tag:lifeboat`（B 集群）、`tag:infra`（宿主/代理）。
 
-## 3. 改名方式（Talos 节点）
+## 4. 改名方式（Talos 节点）
 
 Tailscale 设备名来自客户端上报的 hostname。Talos 由 `ExtensionServiceConfig` 注入：
 
@@ -71,10 +116,11 @@ talosctl -e <ep> -n <ep> service ext-tailscale restart
 
 **同步修改**：`talos/nodes.yaml` 的 `tailscale_hostname` 必须一起改，否则 `talnet-ip.py` / `talnet-targets.py` 解析不到。
 
-## 4. 执行顺序与风险
+## 5. 执行顺序与风险
 
 | 顺序 | 对象 | 风险 |
 |---|---|---|
+| 0 | **先去重：删除陈旧离线设备** | 无（删前确认 IP 不在用） |
 | 1 | CI 临时设备 | 无（自动过期） |
 | 2 | 陈旧离线设备（`*-1`） | 无（先确认离线 >7 天且非在用） |
 | 3 | worker（`oci-tky-wk1/2/3`、`ali-sz-wk1`） | 低：ext-tailscale 重启约 5–10s |
@@ -82,16 +128,6 @@ talosctl -e <ep> -n <ep> service ext-tailscale restart
 | 5 | B 集群（`lb-*`） | 中：救生艇自身通道，需在现场或经 LAN |
 
 > **禁止**同时改 3 台 CP——etcd 心跳虽走 LAN（`advertisedSubnets` 已固定内网），但 tailnet 抖动会影响 apiserver 的 EIP/备用路径。
-
-## 5. 陈旧设备清理
-
-判定：离线 > 7 天 且 不属于当前 `nodes.yaml` 列表。
-
-```bash
-# 列出候选（人工确认后删除）
-tailscale status --json | jq -r '.Peer[] | select(.Online==false) | [.HostName, .TailscaleIPs[0], .LastSeen] | @tsv'
-```
-在 Tailscale 管理台删除设备（或 API `DELETE /api/v2/device/{id}`）。删除前记录 IP，便于回溯。
 
 ## 6. 验收
 
