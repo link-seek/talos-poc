@@ -23,6 +23,7 @@ machine:
     - 121.37.127.178
     - 127.0.0.1
     - 100.64.0.0/10
+---
 # 恢复 vdb 上的既有 XFS 分区（u-seaweedfs）为 /var/mnt/seaweedfs。
 # 官方 ExistingVolumeConfig：只挂载已有分区，不会格式化/擦除（docs: disk-management/existing）。
 # 背景：2026-12-08 .76 重装后该 UserVolumeConfig 丢失 → 分区未挂载、Longhorn 副本不可见、11 卷 faulted；
