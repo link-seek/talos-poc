@@ -49,7 +49,7 @@ jobs:
           echo "===== manager ds events ====="; kubectl -n longhorn-system get events --sort-by=.lastTimestamp | grep -i longhorn | tail -20 || true
           echo "===== crash pod logs ====="; POD="$(kubectl -n longhorn-system get pods -l app=longhorn-manager --no-headers | awk '$3~/CrashLoop/{print $1}' | head -1)"; echo "pod=$POD"; kubectl -n longhorn-system logs "$POD" -c longhorn-manager --tail=80 || kubectl -n longhorn-system logs "$POD" --tail=80 || true
           echo "===== crash pod previous ====="; kubectl -n longhorn-system logs "$POD" -c longhorn-manager --previous --tail=40 || true
-          echo "===== volume detail sample ====="; kubectl -n longhorn-system get volumes.longhorn.io -o name | head -3 | while read v; do echo "-- $v"; kubectl -n longhorn-system get "$v" -o jsonpath='{.status.state} {.status.robustness} replicas={.status.replicaCount} node={.status.ownerID}{"\n"}' || true; done
+          echo "===== volume detail sample ====="; kubectl -n longhorn-system get volumes.longhorn.io -o name | head -3 | while read -r v; do echo "-- $v"; kubectl -n longhorn-system get "$v" -o jsonpath='{.status.state} {.status.robustness} replicas={.status.replicaCount} node={.status.ownerID}{"\n"}' || true; done
           echo "===== replicas ====="; kubectl -n longhorn-system get replicas.longhorn.io --no-headers | head -15 || true
           echo "===== engines ====="; kubectl -n longhorn-system get engines.longhorn.io --no-headers | head -15 || true
           echo "===== nodes.longhorn ====="; kubectl -n longhorn-system get nodes.longhorn.io -o wide || true
