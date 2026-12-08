@@ -52,7 +52,13 @@ jobs:
       - name: host data dirs on .76
         run: |
           set -euo pipefail
-          echo "== /var/lib/longhorn/replicas =="
-          talosctl -e "$CP_EP" -n "$CP_EP" ls /var/lib/longhorn/replicas || true
-          echo "== /var/lib/longhorn/engine-binaries =="
-          talosctl -e "$CP_EP" -n "$CP_EP" ls /var/lib/longhorn/engine-binaries || true
+          echo "== /var/lib/longhorn =="
+          talosctl -e "$CP_EP" -n "$CP_EP" ls /var/lib/longhorn || true
+          echo "== /var/lib =="
+          talosctl -e "$CP_EP" -n "$CP_EP" ls /var/lib || true
+          echo "== /var/mnt =="
+          talosctl -e "$CP_EP" -n "$CP_EP" ls /var/mnt || true
+          echo "== mounts =="
+          talosctl -e "$CP_EP" -n "$CP_EP" read /proc/mounts | grep -E 'mnt|longhorn|seaweed|vdb' || true
+          echo "== 磁盘 =="
+          talosctl -e "$CP_EP" -n "$CP_EP" get disks || true
