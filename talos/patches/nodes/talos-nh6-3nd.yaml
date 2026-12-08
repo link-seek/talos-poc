@@ -12,6 +12,8 @@ extraAnnouncedEndpoints:
 apiVersion: v1alpha1
 kind: KubeNodeConfig
 labels:
+  node.link-seek/tier: edge
+  node.link-seek/size: small
   topology.kubernetes.io/region: ap-tokyo-1
 taints:
   dedicated: egress:NoSchedule
