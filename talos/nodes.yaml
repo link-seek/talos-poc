@@ -18,6 +18,15 @@ nodes:
   tailscale_hostname: talos-hw21
   node_cidr: 192.168.1.0/24
   cluster_endpoint: https://192.168.1.76:6443
+- name: talos-hw41
+  role: controlplane
+  arch: amd64
+  address: 192.168.1.41
+  public_ip: 121.37.127.182
+  install_disk: /dev/vda
+  tailscale_hostname: talos-hw41
+  node_cidr: 192.168.1.0/24
+  cluster_endpoint: https://192.168.1.76:6443
 - name: talos-nh6-3nd
   role: worker
   arch: amd64
