@@ -9,8 +9,17 @@ metadata:
     helm.sh/chart: opencode-0.2.4_991095ef5620
     helm.toolkit.fluxcd.io/name: opencode-xieyucheng
     helm.toolkit.fluxcd.io/namespace: flux-system
+    role: ops
+    node.link-seek/role: ops-container
   name: opencode
   namespace: opencode-xieyucheng
+  annotations:
+    ops.link-seek/role: ops-container
+    ops.link-seek/holds: b-admin-kubeconfig,b-admin-talosconfig
+    ops.link-seek/granted-by: grant-peer-access workflow
+    ops.link-seek/revoke: gh workflow run grant-peer-access -R link-seek/talos-poc
+      -f target=a-opencode -f revoke=true
+    ops.link-seek/doc: docs/ops-containers.md
 spec:
   progressDeadlineSeconds: 600
   replicas: 1
@@ -28,6 +37,7 @@ spec:
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/name: opencode
         helm.sh/chart: opencode-0.2.4_991095ef5620
+        role: ops
     spec:
       affinity:
         nodeAffinity:
