@@ -1,0 +1,62 @@
+name: a-t5y
+# 只读：hw21 扩展/iscsid 状态 + .76 的 Longhorn 磁盘/副本状态。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with: {version: v1.33.0}
+      - name: install tools
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-at5y-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          echo "CP_EP=$CP_EP" >> "$GITHUB_ENV"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
+      - name: hw21 extensions
+        run: |
+          set -euo pipefail
+          HW="$(python3 talos/scripts/talnet-ip.py talos-hw21 2>/dev/null || true)"
+          echo "hw21 ep=$HW"
+          [ -n "$HW" ] || exit 0
+          talosctl -e "$CP_EP" -n "$HW" get extensions | grep -iE 'iscsi|util-linux|tailscale|NAME' || true
+          talosctl -e "$CP_EP" -n "$HW" services | grep -iE 'iscsid|kubelet|NAME' || true
+          echo "== boot/install image =="
+          talosctl -e "$CP_EP" -n "$HW" get machineconfig -o yaml 2>/dev/null | grep -A2 'install:' | head -5 || true
+      - name: longhorn disk + replicas
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          echo "== .76 node disk status =="
+          kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o yaml | sed -n '/diskStatus:/,/^  [a-z]/p' | head -30
+          echo "== replicas =="
+          kubectl -n longhorn-system get replicas.longhorn.io -o custom-columns='NAME:.metadata.name,NODE:.spec.nodeID,STATUS:.status.nodeID,STARTED:.status.started,FAILED:.status.failedAt' | head -14
+          echo "== volume one =="
+          kubectl -n longhorn-system get volumes.longhorn.io -o custom-columns='NAME:.metadata.name,STATE:.status.state,ROBUST:.status.robustness,NODE:.status.currentNodeID,SPECNODE:.spec.nodeID' | head -14
