@@ -1,0 +1,64 @@
+name: a-hw21
+# 只读：hw21 当前镜像/schematic、ext-iscsid 状态、upgrade 历史。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TS_RESOLVE_PY_B64: aW1wb3J0IGpzb24sIHN1YnByb2Nlc3MsIHN5cwpob3N0ID0gc3lzLmFyZ3ZbMV0Kb3V0ID0gc3VicHJvY2Vzcy5ydW4oWyJ0YWlsc2NhbGUiLCAic3RhdHVzIiwgIi0tanNvbiJdLCBjYXB0dXJlX291dHB1dD1UcnVlLCB0ZXh0PVRydWUsIGNoZWNrPVRydWUpCmQgPSBqc29uLmxvYWRzKG91dC5zdGRvdXQpCnBlZXJzID0gbGlzdCgoZC5nZXQoIlBlZXIiKSBvciB7fSkudmFsdWVzKCkpCmlmIGQuZ2V0KCJTZWxmIik6CiAgICBwZWVycy5hcHBlbmQoZC5nZXQoIlNlbGYiKSkKY2FuZHMgPSBbeCBmb3IgeCBpbiBwZWVycyBpZiB4IGFuZCAoeC5nZXQoIkhvc3ROYW1lIikgPT0gaG9zdCBvciBzdHIoeC5nZXQoIkhvc3ROYW1lIiwgIiIpKS5zdGFydHN3aXRoKGhvc3QgKyAiLSIpKV0KY2FuZHMuc29ydChrZXk9bGFtYmRhIHg6IChib29sKHguZ2V0KCJPbmxpbmUiKSksIHN0cih4LmdldCgiSG9zdE5hbWUiLCAiIikpLmNvdW50KCItIikpLCByZXZlcnNlPVRydWUpCmZvciB4IGluIGNhbmRzOgogICAgZm9yIGEgaW4geC5nZXQoIlRhaWxzY2FsZUlQcyIsIFtdKToKICAgICAgICBpZiAiOiIgbm90IGluIGE6CiAgICAgICAgICAgIHByaW50KGEpCiAgICAgICAgICAgIHJhaXNlIFN5c3RlbUV4aXQoMCkKcmFpc2UgU3lzdGVtRXhpdCgibm90IGZvdW5kOiAiICsgaG9zdCkK
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with: {version: v1.33.0}
+      - name: install tools
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-ahw21-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig + talosconfig
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          echo "CP_EP=$CP_EP" >> "$GITHUB_ENV"
+          printf "%s" "$TS_RESOLVE_PY_B64" | base64 -d > /tmp/hwresolve.py
+          HW="$(python3 /tmp/hwresolve.py talos-hw21)"
+          echo "hw21=$HW"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
+      - name: hw21 image + extensions
+        run: |
+          set -euo pipefail
+          [ -n "$HW" ] || { echo "FAIL: hw21 不在 tailnet"; exit 1; }
+          echo "== boot image =="
+          talosctl -e "$HW" -n "$HW" get machineconfig -o yaml 2>/dev/null | grep -B2 -A3 'image:' | head -12 || true
+          echo "== extensions =="
+          talosctl -e "$HW" -n "$HW" get extensions 2>/dev/null | head -15 || true
+          echo "== services =="
+          talosctl -e "$HW" -n "$HW" services 2>/dev/null | grep -iE 'iscsi|kubelet|etcd|apid' || true
+          echo "== upgrade history (events) =="
+          talosctl -e "$HW" -n "$HW" events 2>/dev/null | grep -iE 'upgrade|reboot|install' | tail -10 || true
+      - name: k8s side
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          kubectl get node talos-hw21 -o wide || true
+          kubectl get node talos-hw21 -o jsonpath='{.spec.unschedulable}{"\n"}' || true
