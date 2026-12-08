@@ -13,6 +13,7 @@ extraAnnouncedEndpoints:
 apiVersion: v1alpha1
 kind: KubeNodeConfig
 labels:
+  node.link-seek/tier: workload
   topology.kubernetes.io/region: cn-north-9
 nodeIP:
   validSubnets:

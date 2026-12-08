@@ -12,6 +12,7 @@ extraAnnouncedEndpoints:
 apiVersion: v1alpha1
 kind: KubeNodeConfig
 labels:
+  node.link-seek/tier: workload
   topology.kubernetes.io/region: ap-tokyo-1
 taints:
   kubernetes.io/arch: arm64:NoSchedule
