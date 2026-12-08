@@ -44,7 +44,7 @@ jobs:
         env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
         run: |
           set -euo pipefail
-          kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{range .spec.disks[*]}{.path}{"  "}{.allowScheduling}{"\n"}{end}'
+          kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath="{range .spec.disks[*]}{.path}{'  '}{.allowScheduling}{'\n'}{end}"
           echo "--- diskStatus ---"
           kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{range $k,$v := .status.diskStatus}{$k}{"  avail="}{$v.storageAvailable}{"\n"}{end}'
       - name: ro mount vdb
@@ -52,7 +52,7 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$POD_B64" | base64 -d | kubectl apply -f -
-          for i in $(seq 1 24); do
+          for _ in $(seq 1 24); do
             s=$(kubectl -n default get pod vdb-ro-inspect -o jsonpath='{.status.phase}' 2>/dev/null || echo none)
             echo "phase=$s"
             [ "$s" = "Succeeded" ] && break
