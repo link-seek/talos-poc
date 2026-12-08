@@ -1,0 +1,56 @@
+name: a-longhorn
+# T5 Longhorn 深挖：manager daemonset 日志/事件 + volume/replica/engine 详情。只读。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with: {version: v1.33.0}
+      - name: install tools
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-alh-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig via talos
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          echo "CP_EP=$CP_EP" >> "$GITHUB_ENV"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
+      - name: collect
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          echo "===== manager pods ====="; kubectl -n longhorn-system get pods -l app=longhorn-manager -o wide || true
+          echo "===== manager ds events ====="; kubectl -n longhorn-system get events --sort-by=.lastTimestamp | grep -i longhorn | tail -20 || true
+          echo "===== crash pod logs ====="; POD="$(kubectl -n longhorn-system get pods -l app=longhorn-manager --no-headers | awk '$3~/CrashLoop/{print $1}' | head -1)"; echo "pod=$POD"; kubectl -n longhorn-system logs "$POD" -c longhorn-manager --tail=80 || kubectl -n longhorn-system logs "$POD" --tail=80 || true
+          echo "===== crash pod previous ====="; kubectl -n longhorn-system logs "$POD" -c longhorn-manager --previous --tail=40 || true
+          echo "===== volume detail sample ====="; kubectl -n longhorn-system get volumes.longhorn.io -o name | head -3 | while read v; do echo "-- $v"; kubectl -n longhorn-system get "$v" -o jsonpath='{.status.state} {.status.robustness} replicas={.status.replicaCount} node={.status.ownerID}{"\n"}' || true; done
+          echo "===== replicas ====="; kubectl -n longhorn-system get replicas.longhorn.io --no-headers | head -15 || true
+          echo "===== engines ====="; kubectl -n longhorn-system get engines.longhorn.io --no-headers | head -15 || true
+          echo "===== nodes.longhorn ====="; kubectl -n longhorn-system get nodes.longhorn.io -o wide || true
+          echo "===== instance-managers ====="; kubectl -n longhorn-system get instancemanagers.longhorn.io --no-headers | head -10 || true
