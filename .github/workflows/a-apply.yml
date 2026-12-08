@@ -18,6 +18,11 @@ on:
         type: choice
         options: [try, no-reboot, staged]
         default: try
+      insecure:
+        description: " maintenance 首装（--insecure，用 LAN 直连，不过 tailnet）"
+        type: choice
+        options: ["false", "true"]
+        default: "false"
 permissions:
   contents: read
 concurrency:
@@ -36,6 +41,7 @@ jobs:
       NODE: ${{ inputs.node }}
       MODE: ${{ inputs.mode }}
       APPLY_MODE: ${{ inputs.apply_mode }}
+      INSECURE: ${{ inputs.insecure }}
     steps:
       - uses: actions/checkout@v4
       - name: install tools
@@ -80,6 +86,16 @@ jobs:
           [ "${#NODES[@]}" -gt 0 ] || { echo "FAIL: NODE=$NODE 无匹配"; exit 1; }
           echo "targets: ${NODES[*]}"
           for n in "${NODES[@]}"; do
+            if [ "$INSECURE" = true ]; then
+              ep="$(python3 -c "import yaml;print([x['address'] for x in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if x['name']=='$n'][0])")"
+              echo "== $n ($ep) insecure dry-run =="
+              talosctl -n "$ep" apply-config --insecure --dry-run --file "out/$n.yaml"
+              if [ "$MODE" = apply ]; then
+                echo "== $n insecure apply =="
+                talosctl -n "$ep" apply-config --insecure --file "out/$n.yaml"
+              fi
+              continue
+            fi
             ep="$(python3 talos/scripts/talnet-ip.py "$n")"
             echo "== $n ($ep) dry-run =="
             talosctl -e "$ep" -n "$ep" apply-config --dry-run --file "out/$n.yaml"
