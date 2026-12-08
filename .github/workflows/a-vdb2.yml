@@ -1,0 +1,87 @@
+name: a-vdb2
+# 只读：Longhorn disk path + 用特权 Pod 以 ro 方式挂 vdb 看内容（不写盘）。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with: {version: v1.33.0}
+      - name: install tools
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-avdb2-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
+      - name: longhorn disk paths
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{range .spec.disks[*]}{.path}{"  "}{.allowScheduling}{"\n"}{end}'
+          echo "--- diskStatus keys ---"
+          kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{range $k,$v := .status.diskStatus}{$k}{"  avail="}{$v.storageAvailable}{"\n"}{end}'
+      - name: ro mount vdb in privileged pod
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          cat <<'MANIFEST' | kubectl apply -f -
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: vdb-ro-inspect
+            namespace: default
+          spec:
+            nodeName: host-192-168-1-76
+            restartPolicy: Never
+            hostPID: true
+            tolerations:
+            - operator: Exists
+            containers:
+            - name: inspect
+              image: docker.m.daocloud.io/library/alpine:3.20
+              securityContext: {privileged: true}
+              command: ["/bin/sh","-c"]
+              args:
+              - |
+                echo "== blkid =="; blkid /dev/vdb || true
+                echo "== ro mount =="; mkdir -p /mnt/vdb && mount -o ro /dev/vdb /mnt/vdb && echo MOUNT_OK || echo MOUNT_FAIL
+                echo "== top =="; ls -la /mnt/vdb 2>/dev/null | head -20
+                echo "== longhorn? =="; ls -la /mnt/vdb/longhorn 2>/dev/null | head -10
+                ls -la /mnt/vdb/longhorn/replicas 2>/dev/null | head -10
+                echo "== df =="; df -h /mnt/vdb 2>/dev/null || true
+            volumes:
+            - name: dev
+              hostPath: {path: /dev}
+MANIFEST
+          for i in $(seq 1 20); do
+            s=$(kubectl -n default get pod vdb-ro-inspect -o jsonpath='{.status.phase}' 2>/dev/null || echo none)
+            echo "phase=$s"; [ "$s" = "Succeeded" ] && break; [ "$s" = "Failed" ] && break; sleep 10
+          done
+          kubectl -n default logs vdb-ro-inspect || true
+          kubectl -n default delete pod vdb-ro-inspect --ignore-not-found --wait=false || true
