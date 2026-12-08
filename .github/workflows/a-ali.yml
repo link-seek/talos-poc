@@ -1,0 +1,51 @@
+name: a-ali
+# 只读：ali-sz 单节点深查（kubelet/磁盘/服务）。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+      RESOLVE_B64: aW1wb3J0IGpzb24sIHN1YnByb2Nlc3MsIHN5cwpob3N0ID0gc3lzLmFyZ3ZbMV0Kb3V0ID0gc3VicHJvY2Vzcy5ydW4oWyJ0YWlsc2NhbGUiLCAic3RhdHVzIiwgIi0tanNvbiJdLCBjYXB0dXJlX291dHB1dD1UcnVlLCB0ZXh0PVRydWUsIGNoZWNrPVRydWUpCmQgPSBqc29uLmxvYWRzKG91dC5zdGRvdXQpCnBlZXJzID0gbGlzdCgoZC5nZXQoIlBlZXIiKSBvciB7fSkudmFsdWVzKCkpCmlmIGQuZ2V0KCJTZWxmIik6CiAgICBwZWVycy5hcHBlbmQoZC5nZXQoIlNlbGYiKSkKY2FuZHMgPSBbeCBmb3IgeCBpbiBwZWVycyBpZiB4IGFuZCAoeC5nZXQoIkhvc3ROYW1lIikgPT0gaG9zdCBvciBzdHIoeC5nZXQoIkhvc3ROYW1lIiwgIiIpKS5zdGFydHN3aXRoKGhvc3QgKyAiLSIpKV0KY2FuZHMuc29ydChrZXk9bGFtYmRhIHg6IChib29sKHguZ2V0KCJPbmxpbmUiKSksIHN0cih4LmdldCgiSG9zdE5hbWUiLCAiIikpLmNvdW50KCItIikpLCByZXZlcnNlPVRydWUpCmZvciB4IGluIGNhbmRzOgogICAgZm9yIGEgaW4geC5nZXQoIlRhaWxzY2FsZUlQcyIsIFtdKToKICAgICAgICBpZiAiOiIgbm90IGluIGE6CiAgICAgICAgICAgIHByaW50KGEpCiAgICAgICAgICAgIHJhaXNlIFN5c3RlbUV4aXQoMCkKcmFpc2UgU3lzdGVtRXhpdCgibm90IGZvdW5kOiAiICsgaG9zdCkK
+    steps:
+      - uses: actions/checkout@v4
+      - name: install talosctl
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-aali-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig + talosconfig
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          printf "%s" "$RESOLVE_B64" | base64 -d > /tmp/resolve.py
+          EP="$(python3 /tmp/resolve.py talos-ali-sz)"
+          [ -n "$EP" ] || { echo "FAIL: ali-sz 不在 tailnet"; exit 1; }
+          echo "EP=$EP" >> "$GITHUB_ENV"
+          echo "ali-sz -> $EP"
+      - name: collect
+        run: |
+          set -euo pipefail
+          echo "== services =="
+          talosctl -e "$EP" -n "$EP" services 2>&1 | head -20 || echo NO_SERVICES
+          echo "== kubelet 日志 =="
+          talosctl -e "$EP" -n "$EP" logs kubelet --tail-lines 40 2>&1 | tail -25 || echo NO_LOGS
+          echo "== 磁盘 =="
+          talosctl -e "$EP" -n "$EP" get disks 2>&1 | head -10 || echo NO_DISKS
