@@ -60,3 +60,13 @@ jobs:
           kubectl -n longhorn-system get "$V" -o jsonpath='{.status}' | python3 -m json.tool | head -60
           echo "===== volume conditions/events ====="
           kubectl -n longhorn-system describe "$V" | tail -40
+          echo "===== manager 日志（faulted/replica/engine）====="
+          for p in $(kubectl -n longhorn-system get pods -l app=longhorn-manager -o name); do
+            echo "--- $p"
+            kubectl -n longhorn-system logs "$p" -c longhorn-manager --tail=500 2>/dev/null | grep -iE 'faulted|replica|engine' | tail -8 || true
+          done
+          echo "===== replica 列 ====="
+          kubectl -n longhorn-system get replicas.longhorn.io -o custom-columns='NAME:.metadata.name,NODE:.status.nodeID,STARTED:.status.started,FAILED:.status.failedAt,HEALTHY:.status.healthyAt' | head -14
+          echo "===== longhorn 磁盘 ====="
+          kubectl -n longhorn-system get nodes.longhorn.io -o custom-columns='NODE:.metadata.name,SCHED:.spec.allowScheduling' 
+          kubectl -n longhorn-system get nodes.longhorn.io -o yaml | grep -E 'storageAvailable|storageMaximum|path:|diskStatus' | head -20
