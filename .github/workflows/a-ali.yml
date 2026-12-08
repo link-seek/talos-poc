@@ -46,6 +46,10 @@ jobs:
           echo "== services =="
           talosctl -e "$EP" -n "$EP" services 2>&1 | head -20 || echo NO_SERVICES
           echo "== kubelet 日志 =="
-          talosctl -e "$EP" -n "$EP" logs kubelet --tail-lines 40 2>&1 | tail -25 || echo NO_LOGS
+          talosctl -e "$EP" -n "$EP" logs kubelet --tail 60 2>&1 | tail -30 || echo NO_LOGS
+          echo "== containerd 日志 =="
+          talosctl -e "$EP" -n "$EP" logs containerd --tail 40 2>&1 | tail -20 || echo NO_LOGS
+          echo "== dmesg 错误 =="
+          talosctl -e "$EP" -n "$EP" dmesg 2>&1 | grep -aiE 'error|fail|timeout|reset|I/O|oom|blocked|hung' | tail -15 || echo NO_DMESG
           echo "== 磁盘 =="
           talosctl -e "$EP" -n "$EP" get disks 2>&1 | head -10 || echo NO_DISKS
