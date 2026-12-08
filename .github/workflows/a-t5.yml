@@ -1,0 +1,62 @@
+name: a-t5
+# T5 细查：ali-sz manager 第二容器为何未起、instance-manager 缺失、单个 volume 的详细状态。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with: {version: v1.33.0}
+      - name: install tools
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-at5-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
+      - name: detail
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          echo "===== manager pods containers ====="
+          kubectl -n longhorn-system get pods -l app=longhorn-manager -o wide
+          echo "===== ali-sz manager describe ====="
+          kubectl -n longhorn-system describe pod -l app=longhorn-manager --field-selector spec.nodeName=talos-ali-sz 2>/dev/null | tail -40 || true
+          POD="$(kubectl -n longhorn-system get pods -l app=longhorn-manager --field-selector spec.nodeName=talos-ali-sz -o name | head -1)"
+          echo "pod=$POD"
+          for c in $(kubectl -n longhorn-system get "$POD" -o jsonpath='{.spec.containers[*].name}'); do
+            echo "--- container $c ---"
+            kubectl -n longhorn-system logs "$POD" -c "$c" --tail=25 2>&1 | tail -12 || true
+          done
+          echo "===== instance managers ====="
+          kubectl -n longhorn-system get instancemanagers.longhorn.io -o wide || true
+          echo "===== one volume full status ====="
+          V="$(kubectl -n longhorn-system get volumes.longhorn.io -o name | head -1)"
+          kubectl -n longhorn-system get "$V" -o jsonpath='{.status}' | python3 -m json.tool | head -60
+          echo "===== volume conditions/events ====="
+          kubectl -n longhorn-system describe "$V" | tail -40
