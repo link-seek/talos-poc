@@ -1,0 +1,332 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: opencode
+    app.kubernetes.io/instance: opencode-xieyucheng-opencode-xieyucheng
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: opencode
+    helm.sh/chart: opencode-0.2.4_991095ef5620
+    helm.toolkit.fluxcd.io/name: opencode-xieyucheng
+    helm.toolkit.fluxcd.io/namespace: flux-system
+  name: opencode
+  namespace: opencode-xieyucheng
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: opencode
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: opencode
+        app.kubernetes.io/instance: opencode-xieyucheng-opencode-xieyucheng
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/name: opencode
+        helm.sh/chart: opencode-0.2.4_991095ef5620
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - preference:
+              matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: NotIn
+                values:
+                - host-192-168-1-76
+            weight: 100
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: node.link-seek/size
+                operator: NotIn
+                values:
+                - small
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  app: opencode
+              namespaces:
+              - opencode-team
+              - opencode-xieyucheng
+              - opencode-yingxin
+              topologyKey: kubernetes.io/hostname
+            weight: 100
+      containers:
+      - args:
+        - serve
+        - --port
+        - '4097'
+        - --hostname
+        - 0.0.0.0
+        command:
+        - /bin/sh
+        - /entrypoint/entrypoint.sh
+        env:
+        - name: PATH
+          value: /opt/opencode-tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        - name: PIPELINE_MANAGED
+          value: 'true'
+        - name: COGNEE_BASE_URL
+          value: http://cognee.cognee-trial.svc.cluster.local:8001
+        - name: COGNEE_BROKER_URL
+          value: http://cognee-token-broker.cognee-trial.svc.cluster.local:8787
+        - name: COGNEE_BROKER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: COGNEE_BROKER_TOKEN
+              name: opencode-xieyucheng-env
+        - name: COGNEE_DEFAULT_USER
+          value: xieyucheng
+        - name: COGNEE_ALLOW_DEFAULT_IDENTITY
+          value: '1'
+        - name: COGNEE_IDLE_DEBOUNCE_MS
+          value: '60000'
+        - name: COGNEE_MIN_TRANSCRIPT_CHARS
+          value: '80'
+        - name: COGNEE_DEBUG
+          value: '1'
+        - name: LITELLM_BASE_URL
+          value: http://opencode-go-policy.gateway.svc.cluster.local:14002
+        - name: SSH_TARGETS
+          value: mesh-hw-21 mesh-hw-41
+        - name: SMTP_HOST
+          value: smtp.163.com
+        - name: SMTP_PORT
+          value: '465'
+        - name: SMTP_USER
+          value: 122306789@163.com
+        - name: SMTP_FROM
+          value: 122306789@163.com
+        - name: MAIL_DEFAULT_TO
+          value: xieyucheng@outlook.com
+        - name: BROWSER_CDP_URL
+          value: ws://browserless.gateway.svc.cluster.local:3000/chromium
+        - name: OPEN_DESIGN_BROWSER_URL
+          value: http://browserless.gateway.svc.cluster.local:3000
+        - name: LITELLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: LITELLM_API_KEY
+              name: opencode-xieyucheng-env
+        - name: COROUTER_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: COROUTER_API_KEY
+              name: opencode-xieyucheng-env
+        - name: GH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: GH_TOKEN
+              name: opencode-xieyucheng-env
+        - name: OPENCODE_SERVER_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: OPENCODE_SERVER_PASSWORD
+              name: opencode-xieyucheng-env
+        - name: V100_SSH_KEY
+          valueFrom:
+            secretKeyRef:
+              key: V100_SSH_KEY
+              name: opencode-xieyucheng-env
+        - name: CLOUDFLARE_API_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: CLOUDFLARE_API_TOKEN
+              name: opencode-xieyucheng-env
+        - name: CF_AI_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: CF_AI_TOKEN
+              name: opencode-xieyucheng-env
+        - name: HCLOUD_AK
+          valueFrom:
+            secretKeyRef:
+              key: HCLOUD_AK
+              name: opencode-xieyucheng-env
+        - name: HCLOUD_SK
+          valueFrom:
+            secretKeyRef:
+              key: HCLOUD_SK
+              name: opencode-xieyucheng-env
+        - name: SMTP_PASS
+          valueFrom:
+            secretKeyRef:
+              key: SMTP_PASS
+              name: opencode-xieyucheng-env
+        - name: ALIBABACLOUD_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef:
+              key: ALIBABACLOUD_ACCESS_KEY_ID
+              name: opencode-xieyucheng-env
+        - name: ALIBABACLOUD_ACCESS_KEY_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: ALIBABACLOUD_ACCESS_KEY_SECRET
+              name: opencode-xieyucheng-env
+        - name: ALIBABACLOUD_REGION_ID
+          value: cn-hangzhou
+        - name: OCI_CLI_USER
+          value: ocid1.user.oc1..aaaaaaaalhn53cu72kvifu34crgpabqpm5xhm424yj56n4g2ca2cxn3hs4ca
+        - name: OCI_CLI_FINGERPRINT
+          value: 53:47:c7:ea:5d:3d:3e:cc:58:99:99:e9:cb:5e:7b:96
+        - name: OCI_CLI_TENANCY
+          value: ocid1.tenancy.oc1..aaaaaaaa3znvscn322jewkqpty3phxuw6x7tkitevjmh5o55qfp3ffevfcaq
+        - name: OCI_CLI_REGION
+          value: ap-tokyo-1
+        - name: OCI_CLI_KEY_CONTENT
+          valueFrom:
+            secretKeyRef:
+              key: OCI_CLI_KEY_CONTENT
+              name: opencode-xieyucheng-env
+        - name: KUBECONFIG
+          value: /root/.kube/config
+        - name: KUBECONFIG_B64
+          valueFrom:
+            secretKeyRef:
+              name: b-kubeconfig
+              key: kubeconfig
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:715f8d498d4fc081244cf3cb480a5604a97fc43f0aafc1e7c8e89152a795b29c
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 4097
+            scheme: HTTP
+          initialDelaySeconds: 180
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 10
+        name: opencode
+        ports:
+        - containerPort: 4097
+          name: http
+          protocol: TCP
+        - containerPort: 2222
+          name: ssh
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /
+            port: 4097
+            scheme: HTTP
+          initialDelaySeconds: 90
+          periodSeconds: 15
+          successThreshold: 1
+          timeoutSeconds: 10
+        resources:
+          limits:
+            cpu: '3'
+            memory: 8Gi
+          requests:
+            cpu: 150m
+            memory: 1Gi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - name: peer-kube
+          mountPath: /root/.kube
+        - mountPath: /workspace
+          name: prod-work
+        - mountPath: /root/.local/share/opencode
+          name: prod-data
+        - mountPath: /entrypoint
+          name: entrypoint
+        - mountPath: /opt/opencode-tools
+          name: tools
+          readOnly: true
+      dnsPolicy: ClusterFirst
+      imagePullSecrets:
+      - name: swr-pull
+      initContainers:
+      - command:
+        - /bin/sh
+        - -c
+        - cp -a /tools/. /opt/opencode-tools/
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools-bin@sha256:91b5a2161adc1eecb217e2b8e49f639f4d8af999e986a32e04667c3f9ebbe5da
+        imagePullPolicy: IfNotPresent
+        name: tools
+        resources:
+          limits:
+            cpu: 500m
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /opt/opencode-tools
+          name: tools
+      - command:
+        - sh
+        - -c
+        - mkdir -p /workspace /root/.local/share/opencode && chown root:root /workspace
+          /root/.local/share/opencode || true
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools@sha256:715f8d498d4fc081244cf3cb480a5604a97fc43f0aafc1e7c8e89152a795b29c
+        imagePullPolicy: IfNotPresent
+        name: init-dirs
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /workspace
+          name: prod-work
+        - mountPath: /root/.local/share/opencode
+          name: prod-data
+      - name: kubeconfig
+        image: docker.m.daocloud.io/library/busybox:1.36
+        command:
+        - sh
+        - -c
+        - 'set -e; mkdir -p /root/.kube; umask 077; printf %s "$KUBECONFIG_B64" |
+          base64 -d > /root/.kube/config; echo "kubeconfig materialized: $(wc -c <
+          /root/.kube/config) bytes"'
+        env:
+        - name: KUBECONFIG_B64
+          valueFrom:
+            secretKeyRef:
+              name: b-kubeconfig
+              key: kubeconfig
+        volumeMounts:
+        - name: peer-kube
+          mountPath: /root/.kube
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: prod-work
+        persistentVolumeClaim:
+          claimName: opencode-work
+      - name: prod-data
+        persistentVolumeClaim:
+          claimName: opencode-data
+      - configMap:
+          defaultMode: 493
+          name: opencode-entrypoint
+        name: entrypoint
+      - emptyDir: {}
+        name: tools
+      - name: peer-kube
+        emptyDir: {}
