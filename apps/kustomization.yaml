@@ -5,6 +5,7 @@ resources:
   - demo
   - omnara
   - gpt-go-policy
+  - adopted-kustomization.yaml
 
 # Phase 1（#174）：把无状态应用从 host-192-168-1-76 疏散到其他节点。
 # .76 同时承载 68 个 pod + Longhorn 主副本，是当前的瓶颈点。
