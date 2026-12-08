@@ -75,10 +75,13 @@ jobs:
           sed -i "s|https://192.168.1.76:6443|https://${CP}:6443|g" /tmp/a.kubeconfig
           echo "KUBECONFIG=/tmp/a.kubeconfig" >> "$GITHUB_ENV"
           case "$TARGET" in
-            a-opencode) echo "NS=opencode-xieyucheng"; echo "DEP=opencode";  echo "SECRET=b-kubeconfig" ;;
-            b-opsoc)    echo "NS=ops-oc";              echo "DEP=ops-oc";    echo "SECRET=ops-oc-deploy-kubeconfig" ;;
+            a-opencode) NS=opencode-xieyucheng; DEP=opencode; SECRET=b-kubeconfig ;;
+            b-opsoc)    NS=ops-oc; DEP=ops-oc; SECRET=ops-oc-deploy-kubeconfig ;;
             *) echo "FAIL: unknown target"; exit 1 ;;
-          esac >> "$GITHUB_ENV"
+          esac
+          echo "NS=$NS" >> "$GITHUB_ENV"
+          echo "DEP=$DEP" >> "$GITHUB_ENV"
+          echo "SECRET=$SECRET" >> "$GITHUB_ENV"
           echo "target=$TARGET ns=$NS dep=$DEP secret=$SECRET scope=$SCOPE revoke=$REVOKE"
       - name: revoke
         if: ${{ env.REVOKE == 'true' }}
