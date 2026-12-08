@@ -54,3 +54,8 @@ jobs:
           echo "===== engines ====="; kubectl -n longhorn-system get engines.longhorn.io --no-headers | head -15 || true
           echo "===== nodes.longhorn ====="; kubectl -n longhorn-system get nodes.longhorn.io -o wide || true
           echo "===== instance-managers ====="; kubectl -n longhorn-system get instancemanagers.longhorn.io --no-headers | head -10 || true
+          echo "===== k8s default endpoints ====="; kubectl -n default get endpoints kubernetes -o wide || true
+          echo "===== endpointslices ====="; kubectl -n default get endpointslices -o wide || true
+          echo "===== apiserver pods ====="; kubectl -n kube-system get pods -o wide | grep -iE 'apiserver|etcd' || true
+          echo "===== apiserver on hw21 ====="; kubectl -n kube-system get pods -o wide -o name | grep apiserver | while read -r ap; do echo "-- $ap"; kubectl -n kube-system get "$ap" -o jsonpath='{.spec.nodeName} {.status.phase}{"\n"}' || true; done
+          echo "===== xs9np describe ====="; POD2="$(kubectl -n longhorn-system get pods -l app=longhorn-manager --no-headers | awk '$3!~/Running/{print $1}' | head -1)"; echo "pod=$POD2"; kubectl -n longhorn-system describe pod "$POD2" | grep -A8 -E 'State:|Last State|Reason|Message' | head -30 || true
