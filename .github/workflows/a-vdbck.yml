@@ -1,0 +1,56 @@
+name: a-vdbck
+# 只读：检查 vdb1 上 replica 数据文件完整性（volume-head img 大小/可读）。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+      POD_B64: YXBpVmVyc2lvbjogdjEKa2luZDogUG9kCm1ldGFkYXRhOgogIG5hbWU6IHZkYi1jaGVjawogIG5hbWVzcGFjZTogbG9uZ2hvcm4tc3lzdGVtCnNwZWM6CiAgbm9kZU5hbWU6IGhvc3QtMTkyLTE2OC0xLTc2CiAgcmVzdGFydFBvbGljeTogTmV2ZXIKICB0b2xlcmF0aW9uczoKICAtIG9wZXJhdG9yOiBFeGlzdHMKICBjb250YWluZXJzOgogIC0gbmFtZTogYwogICAgaW1hZ2U6IGRvY2tlci5tLmRhb2Nsb3VkLmlvL2xpYnJhcnkvYWxwaW5lOjMuMjAKICAgIHNlY3VyaXR5Q29udGV4dDoKICAgICAgcHJpdmlsZWdlZDogdHJ1ZQogICAgY29tbWFuZDogWyIvYmluL3NoIiwiLWMiXQogICAgYXJnczoKICAgIC0gfAogICAgICBta2RpciAtcCAvbW50L3AKICAgICAgbW91bnQgLW8gcm8sbm9yZWNvdmVyeSAvZGV2L3ZkYjEgL21udC9wICYmIGVjaG8gTU9VTlRfT0sKICAgICAgZWNobyAiPT0gcmVwbGljYXMgPT0iOyBscyAvbW50L3AvcmVwbGljYXMgfCBoZWFkIC0yMAogICAgICBlY2hvICI9PSBvbmUgcmVwbGljYSBzYW1wbGUgPT0iCiAgICAgIFI9JChscyAvbW50L3AvcmVwbGljYXMgfCBoZWFkIC0xKQogICAgICBlY2hvICJyZXBsaWNhPSRSIgogICAgICBscyAtbGggL21udC9wL3JlcGxpY2FzLyRSIHwgaGVhZCAtMTAKICAgICAgZWNobyAiPT0gdm9sdW1lLm1ldGEgPT0iCiAgICAgIGZpbmQgL21udC9wL3JlcGxpY2FzLyRSIC1tYXhkZXB0aCAyIC1uYW1lICIqLm1ldGEiIC1vIC1tYXhkZXB0aCAyIC1uYW1lICJ2b2x1bWUtaGVhZCoiIHwgaGVhZDsgZHUgLXNoIC9tbnQvcC9yZXBsaWNhcy8kUgogICAgICBlY2hvICI9PSB2b2x1bWUtaGVhZCBpbWcgc2l6ZSA9PSIKICAgICAgZm9yIGYgaW4gL21udC9wL3JlcGxpY2FzLyRSL3ZvbHVtZS1oZWFkLSouaW1nOyBkbyBscyAtbGggIiRmIjsgYnJlYWs7IGRvbmUKICAgICAgZWNobyAiPT0gcWVtdS1pbWcgaW5mbyAoaWYgcHJlc2VudCkgPT0iCiAgICAgIHdoaWNoIHFlbXUtaW1nIHx8IGVjaG8gTk9fUUVNVV9JTUcKICAgICAgdW1vdW50IC9tbnQvcAogICAgdm9sdW1lTW91bnRzOgogICAgLSBuYW1lOiBkZXYKICAgICAgbW91bnRQYXRoOiAvZGV2CiAgdm9sdW1lczoKICAtIG5hbWU6IGRldgogICAgaG9zdFBhdGg6CiAgICAgIHBhdGg6IC9kZXYK
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with: {version: v1.33.0}
+      - name: install tools
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-avdbck-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
+      - name: check replica data
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          printf '%s' "$POD_B64" | base64 -d | kubectl apply -f -
+          for _ in $(seq 1 18); do
+            s=$(kubectl -n longhorn-system get pod vdb-check -o jsonpath='{.status.phase}' 2>/dev/null || echo none)
+            echo "phase=$s"
+            [ "$s" = "Succeeded" ] && break
+            [ "$s" = "Failed" ] && break
+            sleep 10
+          done
+          kubectl -n longhorn-system logs vdb-check || true
+          kubectl -n longhorn-system delete pod vdb-check --ignore-not-found --wait=false || true
