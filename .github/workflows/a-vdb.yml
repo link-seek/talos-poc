@@ -1,0 +1,45 @@
+name: a-vdb
+# 只读：vdb 分区/文件系统/MountStatus，确认数据盘内容还在。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+    steps:
+      - uses: actions/checkout@v4
+      - name: install tools
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-avdb-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: inspect vdb
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          echo "== partitions =="
+          talosctl -e "$CP_EP" -n "$CP_EP" read /proc/partitions || true
+          echo "== mountstatus =="
+          talosctl -e "$CP_EP" -n "$CP_EP" get mountstatus || true
+          echo "== volumes (Talos) =="
+          talosctl -e "$CP_EP" -n "$CP_EP" get volumes || true
+          echo "== machine config: disks/mounts =="
+          talosctl -e "$CP_EP" -n "$CP_EP" get machineconfig -o yaml 2>/dev/null | grep -A20 -iE 'disks:|mounts:|filesystems:' | head -60 || true
