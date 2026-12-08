@@ -63,6 +63,11 @@ environment:
   - TS_EXTRA_ARGS=--accept-dns=false
 EOF
 
+  # T1（#110）：etcd advertisedSubnets 只对 controlplane 生效。
+  extra_patches=""
+  if [ "$role" = "controlplane" ]; then
+    extra_patches="--config-patch @talos/patches/etcd-lan.yaml"
+  fi
   cluster_ep="$(python3 -c "import yaml;print([n['cluster_endpoint'] for n in yaml.safe_load(open('talos/nodes.yaml'))['nodes'] if n['name']=='$name'][0])")"
   talosctl gen config talos-poc "$cluster_ep" \
     --with-secrets "$SECRETS" \
@@ -74,6 +79,7 @@ EOF
     --config-patch @talos/patches/installer.yaml \
     --config-patch @talos/patches/kubespan-l1.yaml \
     --config-patch @"$OUT_DIR/ts-$name.yaml" \
+    $extra_patches \
     --config-patch @talos/patches/nodes/"$name".yaml \
     --output-types "$out_type" \
     --output "$OUT_DIR/$name.yaml" \
