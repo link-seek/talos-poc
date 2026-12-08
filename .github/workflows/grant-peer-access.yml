@@ -42,6 +42,7 @@ jobs:
       TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
       B_KUBECONFIG_ADMIN_B64: ${{ secrets.B_KUBECONFIG_ADMIN_B64 }}
       B_KUBECONFIG_DEPLOY_B64: ${{ secrets.B_KUBECONFIG_DEPLOY_B64 }}
+      B_TALOSCONFIG_ADMIN_B64: ${{ secrets.B_TALOSCONFIG_ADMIN_B64 }}
       TARGET: ${{ inputs.target }}
       SCOPE: ${{ inputs.scope }}
       MOUNT: ${{ inputs.mount }}
@@ -105,6 +106,16 @@ jobs:
           echo "client cert SHA256: $(openssl x509 -in <(kubectl config view --raw --minify --kubeconfig /tmp/b.kubeconfig -o jsonpath='{.users[0].user.client-certificate-data}' | base64 -d) -noout -fingerprint -sha256 | cut -d= -f2)"
           kubectl -n "$NS" create secret generic "$SECRET" \
             --from-file=kubeconfig=/tmp/b.kubeconfig --dry-run=client -o yaml | kubectl apply -f -
+          # Talos 层：同样落一份 talosconfig（用于 etcd/node 操作）
+          if [ -n "${B_TALOSCONFIG_ADMIN_B64:-}" ]; then
+            printf '%s' "$B_TALOSCONFIG_ADMIN_B64" | base64 -d > /tmp/b.talosconfig
+            chmod 600 /tmp/b.talosconfig
+            kubectl -n "$NS" create secret generic b-talosconfig \
+              --from-file=talosconfig=/tmp/b.talosconfig --dry-run=client -o yaml | kubectl apply -f -
+            echo "talosconfig secret: b-talosconfig"
+          else
+            echo "WARN: 缺少 B_TALOSCONFIG_ADMIN_B64，跳过 talosconfig"
+          fi
           if [ "$MOUNT" = true ]; then
             kubectl -n "$NS" patch deploy "$DEP" --type=strategic -p \
               "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"$( [ "$TARGET" = a-opencode ] && echo opencode || echo ops-oc )\",\"env\":[{\"name\":\"KUBECONFIG\",\"value\":\"/root/.kube/config\"}],\"volumeMounts\":[{\"name\":\"peer-kube\",\"mountPath\":\"/root/.kube\",\"readOnly\":true}]}],\"volumes\":[{\"name\":\"peer-kube\",\"secret\":{\"secretName\":\"$SECRET\"}}]}}}}" \
