@@ -1,0 +1,63 @@
+name: a-vdb2
+# 只读：Longhorn disk path + 特权 Pod 以 ro 挂 vdb 检查内容（不写盘）。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TS_API_KEY: ${{ secrets.TS_API_KEY }}
+      TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
+      TALOSCONFIG: /home/runner/.talos/config
+      POD_B64: YXBpVmVyc2lvbjogdjEKa2luZDogUG9kCm1ldGFkYXRhOgogIG5hbWU6IHZkYi1yby1pbnNwZWN0CiAgbmFtZXNwYWNlOiBkZWZhdWx0CnNwZWM6CiAgbm9kZU5hbWU6IGhvc3QtMTkyLTE2OC0xLTc2CiAgcmVzdGFydFBvbGljeTogTmV2ZXIKICB0b2xlcmF0aW9uczoKICAtIG9wZXJhdG9yOiBFeGlzdHMKICBjb250YWluZXJzOgogIC0gbmFtZTogaW5zcGVjdAogICAgaW1hZ2U6IGRvY2tlci5tLmRhb2Nsb3VkLmlvL2xpYnJhcnkvYWxwaW5lOjMuMjAKICAgIHNlY3VyaXR5Q29udGV4dDoKICAgICAgcHJpdmlsZWdlZDogdHJ1ZQogICAgY29tbWFuZDogWyIvYmluL3NoIiwiLWMiXQogICAgYXJnczoKICAgIC0gfAogICAgICBlY2hvICI9PSBibGtpZCA9PSI7IGJsa2lkIC9kZXYvdmRiIHx8IHRydWUKICAgICAgZWNobyAiPT0gcm8gbW91bnQgPT0iOyBta2RpciAtcCAvbW50L3ZkYiAmJiAobW91bnQgLW8gcm8gL2Rldi92ZGIgL21udC92ZGIgJiYgZWNobyBNT1VOVF9PSyB8fCBlY2hvIE1PVU5UX0ZBSUwpCiAgICAgIGVjaG8gIj09IHRvcCA9PSI7IGxzIC1sYSAvbW50L3ZkYiAyPi9kZXYvbnVsbCB8IGhlYWQgLTIwCiAgICAgIGVjaG8gIj09IGxvbmdob3JuID09IjsgbHMgLWxhIC9tbnQvdmRiL2xvbmdob3JuIDI+L2Rldi9udWxsIHwgaGVhZCAtMTAKICAgICAgZWNobyAiPT0gcmVwbGljYXMgPT0iOyBscyAvbW50L3ZkYi9sb25naG9ybi9yZXBsaWNhcyAyPi9kZXYvbnVsbCB8IGhlYWQgLTEyCiAgICAgIGVjaG8gIj09IGRmID09IjsgZGYgLWggL21udC92ZGIgMj4vZGV2L251bGwgfHwgdHJ1ZQogICAgdm9sdW1lTW91bnRzOgogICAgLSBuYW1lOiBkZXYKICAgICAgbW91bnRQYXRoOiAvZGV2CiAgdm9sdW1lczoKICAtIG5hbWU6IGRldgogICAgaG9zdFBhdGg6CiAgICAgIHBhdGg6IC9kZXYK
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with: {version: v1.33.0}
+      - name: install tools
+        run: |
+          set -euo pipefail
+          V="$(cat talos/version)"
+          curl -fsSL "https://github.com/siderolabs/talos/releases/download/${V}/talosctl-linux-amd64" -o /usr/local/bin/talosctl
+          chmod +x /usr/local/bin/talosctl
+          curl -fsSL https://tailscale.com/install.sh | sh
+      - name: join tailnet (ephemeral)
+        run: |
+          set -euo pipefail
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $(printf '%s' "$TS_API_KEY" | tr -d '\r\n ')" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-avdb2-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+      - name: kubeconfig
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.talos
+          printf '%s' "$TALOSCONFIG_B64" | base64 -d > "$TALOSCONFIG"
+          chmod 600 "$TALOSCONFIG"
+          CP_EP="$(python3 talos/scripts/talnet-ip.py host-192-168-1-76)"
+          talosctl -e "$CP_EP" -n "$CP_EP" kubeconfig /tmp/a-admin.kubeconfig
+          sed -i "s|https://192.168.1.76:6443|https://${CP_EP}:6443|g" /tmp/a-admin.kubeconfig
+      - name: longhorn disk paths
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{range .spec.disks[*]}{.path}{"  "}{.allowScheduling}{"\n"}{end}'
+          echo "--- diskStatus ---"
+          kubectl -n longhorn-system get nodes.longhorn.io host-192-168-1-76 -o jsonpath='{range $k,$v := .status.diskStatus}{$k}{"  avail="}{$v.storageAvailable}{"\n"}{end}'
+      - name: ro mount vdb
+        env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
+        run: |
+          set -euo pipefail
+          printf '%s' "$POD_B64" | base64 -d | kubectl apply -f -
+          for i in $(seq 1 24); do
+            s=$(kubectl -n default get pod vdb-ro-inspect -o jsonpath='{.status.phase}' 2>/dev/null || echo none)
+            echo "phase=$s"
+            [ "$s" = "Succeeded" ] && break
+            [ "$s" = "Failed" ] && break
+            sleep 10
+          done
+          kubectl -n default logs vdb-ro-inspect || true
+          kubectl -n default delete pod vdb-ro-inspect --ignore-not-found --wait=false || true
