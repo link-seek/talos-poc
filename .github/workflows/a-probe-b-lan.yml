@@ -9,7 +9,6 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: nodes-prod
     env:
       TS_API_KEY: ${{ secrets.TS_API_KEY }}
       TALOSCONFIG_B64: ${{ secrets.TALOSCONFIG_B64 }}
@@ -46,7 +45,7 @@ jobs:
         env: {KUBECONFIG: /tmp/a-admin.kubeconfig}
         run: |
           set -euo pipefail
-          kubectl run b-lan-probe --image=busybox:1.36 --restart=Never --command -- sh -c 'for u in https://192.168.1.69:6443/healthz https://192.168.1.76:6443/healthz; do code=$(wget -q -O /dev/null --no-check-certificate -T 8 "$u" 2>&1 && echo 200 || echo FAIL); echo "$u -> $code"; done; sleep 2'
+          kubectl run b-lan-probe --image=busybox:1.36 --restart=Never --command -- sh -c "for u in https://192.168.1.69:6443/healthz https://192.168.1.76:6443/healthz; do wget -q -O /dev/null --no-check-certificate -T 8 $u && echo B-OK-$u || echo B-FAIL-$u; done; sleep 2"
           kubectl wait --for=condition=Ready pod/b-lan-probe --timeout=120s || true
           sleep 10
           kubectl logs pod/b-lan-probe || true
