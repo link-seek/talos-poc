@@ -79,9 +79,11 @@ jobs:
             b-opsoc)    NS=ops-oc; DEP=ops-oc; SECRET=ops-oc-deploy-kubeconfig ;;
             *) echo "FAIL: unknown target"; exit 1 ;;
           esac
-          echo "NS=$NS" >> "$GITHUB_ENV"
-          echo "DEP=$DEP" >> "$GITHUB_ENV"
-          echo "SECRET=$SECRET" >> "$GITHUB_ENV"
+          {
+            echo "NS=$NS"
+            echo "DEP=$DEP"
+            echo "SECRET=$SECRET"
+          } >> "$GITHUB_ENV"
           echo "target=$TARGET ns=$NS dep=$DEP secret=$SECRET scope=$SCOPE revoke=$REVOKE"
       - name: revoke
         if: ${{ env.REVOKE == 'true' }}
