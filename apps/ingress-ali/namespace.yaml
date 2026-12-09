@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ingress-ali
+  labels:
+    # 只有这个 ns 需要 hostNetwork（公网入口绑在阿里云节点的 80/443）。
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: baseline
+    pod-security.kubernetes.io/warn: baseline
