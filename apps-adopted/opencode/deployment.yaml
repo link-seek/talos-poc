@@ -337,11 +337,8 @@ spec:
         command:
         - sh
         - -c
-        - set -e; mkdir -p /root/.talos; umask 077; printf %s "$TALOSCONFIG_DATA"
-          > /root/.talos/config; awk '/^[ ]*- [0-9.]+$/{print "  - 192.168.1.69";
-          next} {print}' /root/.talos/config > /tmp/t && mv /tmp/t /root/.talos/config;
-          grep -A1 "endpoints:" /root/.talos/config | tail -1; echo "talosconfig $(wc
-          -c < /root/.talos/config) bytes"
+        - |-
+          set -e; mkdir -p /root/.talos; umask 077; printf %s "$TALOSCONFIG_DATA" > /root/.talos/config; awk '{ if ($0 ~ /^[[:space:]]*-[[:space:]]*[0-9.]+[[:space:]]*$/) { match($0, /^[[:space:]]*/); print substr($0,1,RLENGTH) "- 192.168.1.69" } else print }' /root/.talos/config > /tmp/t && mv /tmp/t /root/.talos/config; grep -A1 "endpoints:" /root/.talos/config | tail -1; echo "talosconfig $(wc -c < /root/.talos/config) bytes"
         env:
         - name: TALOSCONFIG_DATA
           valueFrom:
