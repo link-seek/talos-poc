@@ -270,7 +270,7 @@ spec:
         - /bin/sh
         - -c
         - cp -a /tools/. /opt/opencode-tools/
-        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools-bin@sha256:91b5a2161adc1eecb217e2b8e49f639f4d8af999e986a32e04667c3f9ebbe5da
+        image: swr.cn-north-9.myhuaweicloud.com/link-seek/opencode-tools-bin@sha256:a591a828cd03df16e241548d3c2596549d1437bffaa3331c43d672924b05dddd
         imagePullPolicy: IfNotPresent
         name: tools
         resources:
