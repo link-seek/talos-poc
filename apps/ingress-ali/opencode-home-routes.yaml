@@ -1,0 +1,43 @@
+# home-oc / opencode-ops 的公网入口（历史上手工 apply，2026-12 收编）
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+  namespace: opencode-xieyucheng
+spec:
+  redirectScheme:
+    permanent: true
+    scheme: https
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: home-oc
+  namespace: opencode-xieyucheng
+spec:
+  entryPoints:
+  - websecure
+  routes:
+  - kind: Rule
+    match: Host(`home-oc.xieyucheng.top`) || Host(`opencode-ops.xieyucheng.top`)
+    services:
+    - name: opencode
+      port: 4097
+  tls: {}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: home-oc-web
+  namespace: opencode-xieyucheng
+spec:
+  entryPoints:
+  - web
+  routes:
+  - kind: Rule
+    match: Host(`home-oc.xieyucheng.top`) || Host(`opencode-ops.xieyucheng.top`)
+    middlewares:
+    - name: redirect-https
+    services:
+    - name: opencode
+      port: 4097

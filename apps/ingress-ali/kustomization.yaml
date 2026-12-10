@@ -5,3 +5,4 @@ resources:
   - rbac.yaml
   - deployment.yaml
   - ingressroutes.yaml
+  - opencode-home-routes.yaml
