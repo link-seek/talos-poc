@@ -1,10 +1,4 @@
 {
  "tunnel_name": "opencode-talos",
- "hosts": [
-  {
-   "zone": "xieyucheng.top",
-   "hostname": "team-agent.xieyucheng.top",
-   "origin": "http://opencode.opencode-team.svc.cluster.local:4097"
-  }
- ]
+ "hosts": []
 }
