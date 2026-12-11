@@ -5,16 +5,6 @@
    "zone": "xieyucheng.top",
    "hostname": "team-agent.xieyucheng.top",
    "origin": "http://opencode.opencode-team.svc.cluster.local:4097"
-  },
-  {
-   "zone": "xieyucheng.top",
-   "hostname": "opencode.xieyucheng.top",
-   "origin": "http://opencode.opencode-xieyucheng.svc.cluster.local:4097"
-  },
-  {
-   "zone": "xieyucheng.top",
-   "hostname": "erp.xieyucheng.top",
-   "origin": "http://traefik.traefik.svc.cluster.local:80"
   }
  ]
 }
