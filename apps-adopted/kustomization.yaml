@@ -1,5 +1,0 @@
-apiVersion: kustomize.config.k8s.io/v1beta1
-kind: Kustomization
-# 纳管 A 侧 opencode 实例（原先命令式创建）。Flux 以 SSA 接管，不删不重建。
-resources:
-  - opencode
