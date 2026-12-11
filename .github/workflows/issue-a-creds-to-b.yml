@@ -1,0 +1,165 @@
+name: issue-a-creds-to-b
+# A→B 现签（A 钥匙唯一居所 = 本仓）：把 A 的凭据按需写进 B 集群 ns ops-oc/peer-admin。
+# 与 talos-ops/grant-a-access 同参；talos-ops 侧已改为 dispatch 本 workflow，不再持有 A_* 明文。
+# 凭据只在 runner 内存解码，日志只打指纹；TTL 由 talos-ops/peer-creds-gc 回收。
+on:
+  workflow_dispatch:
+    inputs:
+      cp_hosts:
+        description: "B 控制面候选 HostName（逗号分隔，逐个探活 6443）"
+        type: string
+        default: "mesh-hw-69,ops-hw-cn9-cp1"
+        required: true
+      scope:
+        description: "deploy（日常/只读）| admin（救援，慎用）"
+        type: choice
+        options: [deploy, admin]
+        default: admin
+        required: true
+      ttl:
+        description: "有效期（分钟，1-1440）"
+        type: string
+        default: "30"
+        required: true
+      revoke:
+        description: "true=立即撤销"
+        type: choice
+        options: ["false", "true"]
+        default: "false"
+        required: true
+      mount:
+        description: "true=挂到 ops-oc（默认 true，Deployment 已是可选挂载）"
+        type: choice
+        options: ["true", "false"]
+        default: "true"
+        required: true
+permissions: {contents: read}
+concurrency: {group: issue-a-creds-to-b, cancel-in-progress: false}
+env:
+  NS: ops-oc
+  SECRET: peer-admin
+jobs:
+  issue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: install kubectl
+        run: |
+          curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl" || \
+          curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/stable/bin/linux/amd64/kubectl"
+          chmod +x /usr/local/bin/kubectl
+          kubectl version --client
+      - name: join tailnet (ephemeral)
+        env:
+          CP_HOSTS: ${{ inputs.cp_hosts }}
+          TS_API_KEY: ${{ secrets.TS_API_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$TS_API_KEY" ] || { echo "FAIL: TS_API_KEY 缺失"; exit 1; }
+          curl -fsSL https://tailscale.com/install.sh | sh
+          CLEAN="$(printf '%s' "$TS_API_KEY" | tr -d '[:space:]')"
+          KEY="$(curl -sS -m 30 -X POST -H "Authorization: Bearer $CLEAN" -H 'Content-Type: application/json' -d '{"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":true,"preauthorized":true,"tags":["tag:github"]}}},"expirySeconds":1800}' https://api.tailscale.com/api/v2/tailnet/-/keys | python3 -c 'import json,sys;print(json.load(sys.stdin).get("key",""))')"
+          [ -n "$KEY" ] || { echo "FAIL: mint key"; exit 1; }
+          echo "::add-mask::$KEY"
+          sudo tailscale up --authkey="$KEY" --hostname="ci-ts-$GITHUB_RUN_ID" --accept-routes=false --accept-dns=false
+          tailscale status --json > /tmp/ts.json
+          python3 <<'PYEOF_INNER'
+          import json, os, subprocess
+          d = json.load(open('/tmp/ts.json'))
+          wants = [w.strip() for w in os.environ.get('CP_HOSTS', '').split(',') if w.strip()]
+          by_host = {}
+          for p in d.get('Peer', {}).values():
+              h = p.get('HostName', '')
+              if h and h not in by_host and p.get('TailscaleIPs'):
+                  by_host[h] = p['TailscaleIPs'][0]
+          winner = ''
+          for w in wants:
+              ip = by_host.get(w, '')
+              if not ip:
+                  print('candidate missing:', w); continue
+              r = subprocess.run(['curl', '-sk', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '8', 'https://%s:6443/healthz' % ip], capture_output=True, text=True)
+              print('probe', w, ip, '->', (r.stdout or '000'))
+              if (r.stdout or '000') != '000':
+                  winner = ip; print('selected:', w, ip); break
+          open('/tmp/cpip.txt', 'w').write(winner)
+          PYEOF_INNER
+          [ -s /tmp/cpip.txt ] || { echo "FAIL: 候选节点 6443 均不通"; exit 1; }
+          echo "CPIP=$(cat /tmp/cpip.txt)" >> "$GITHUB_ENV"
+      - name: load B kubeconfig (via tailnet)
+        env:
+          B_KC: ${{ secrets.B_KUBECONFIG_ADMIN_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [ -n "$B_KC" ] || { echo "FAIL: B_KUBECONFIG_ADMIN_B64 缺失"; exit 1; }
+          printf '%s' "$B_KC" | base64 -d > /tmp/b.kubeconfig
+          sed -i "s|https://[^:]*:6443|https://${CPIP}:6443|" /tmp/b.kubeconfig
+          chmod 600 /tmp/b.kubeconfig
+          echo "KUBECONFIG=/tmp/b.kubeconfig" >> "$GITHUB_ENV"
+      - name: revoke
+        if: ${{ inputs.revoke == 'true' }}
+        run: |
+          set -euo pipefail
+          kubectl -n "$NS" delete secret "$SECRET" --ignore-not-found
+          echo "revoked: $NS/$SECRET"
+      - name: grant
+        if: ${{ inputs.revoke != 'true' }}
+        env:
+          A_KC: ${{ secrets.KUBECONFIG_B64 }}
+          A_TC: ${{ secrets.TALOSCONFIG_B64 }}
+          SCOPE: ${{ inputs.scope }}
+          TTL: ${{ inputs.ttl }}
+        run: |
+          set -euo pipefail
+          umask 077
+          case "$TTL" in ''|*[!0-9]*) echo "FAIL: ttl 必须是整数分钟"; exit 1;; esac
+          [ "$TTL" -ge 1 ] && [ "$TTL" -le 1440 ] || { echo "FAIL: ttl 超出 1-1440"; exit 1; }
+          [ -n "$A_KC" ] || { echo "FAIL: KUBECONFIG_B64 缺失"; exit 1; }
+          printf '%s' "$A_KC" | base64 -d > /tmp/a.kubeconfig
+          chmod 600 /tmp/a.kubeconfig
+          FP=$(kubectl config view --raw --minify --kubeconfig /tmp/a.kubeconfig -o jsonpath='{.users[0].user.client-certificate-data}' 2>/dev/null | base64 -d 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2 || true)
+          [ -n "$FP" ] || FP=unknown
+          EXP=$(date -u -d "+${TTL} minutes" +%Y-%m-%dT%H:%M:%SZ)
+          args=(--from-file=kubeconfig=/tmp/a.kubeconfig)
+          if [ "$SCOPE" = admin ]; then
+            [ -n "$A_TC" ] || { echo "FAIL: TALOSCONFIG_B64 缺失（admin scope 需要）"; exit 1; }
+            printf '%s' "$A_TC" | base64 -d > /tmp/a.talosconfig
+            chmod 600 /tmp/a.talosconfig
+            args+=(--from-file=talosconfig=/tmp/a.talosconfig)
+          fi
+          kubectl -n "$NS" create secret generic "$SECRET" "${args[@]}" \
+            --dry-run=client -o yaml \
+            | kubectl annotate --local -f - -o yaml \
+                "peer.link-seek/expires-at=$EXP" \
+                "peer.link-seek/scope=$SCOPE" \
+                "peer.link-seek/fingerprint=$FP" \
+                "peer.link-seek/granted-by=${GITHUB_ACTOR:-ci}" \
+                "peer.link-seek/source=talos-prod" \
+            | kubectl label --local -f - -o yaml "peer.link-seek/managed=true" \
+            | kubectl apply -f -
+          echo "granted: $NS/$SECRET scope=$SCOPE ttl=${TTL}m expires=$EXP fingerprint=$FP"
+      - name: verify
+        if: ${{ inputs.revoke != 'true' }}
+        run: |
+          set -euo pipefail
+          kubectl -n "$NS" get secret "$SECRET"
+          kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.metadata.annotations}{"\n"}'
+      - name: probe admin (via ops-oc)
+        if: ${{ inputs.revoke != 'true' && inputs.scope == 'admin' }}
+        run: |
+          set -euo pipefail
+          kubectl -n "$NS" exec deploy/ops-oc -- sh -c "
+            for i in \$(seq 1 18); do [ -f \"\$PEER_ADMIN_KUBECONFIG\" ] && break; sleep 5; done
+            echo \"admin_nodes=\$(kubectl --kubeconfig \$PEER_ADMIN_KUBECONFIG get nodes --no-headers | wc -l)\"
+            echo \"admin_can=\$(kubectl --kubeconfig \$PEER_ADMIN_KUBECONFIG auth can-i '*' '*')\"
+            echo \"talos_members=\$(talosctl --talosconfig \$PEER_ADMIN_TALOSCONFIG -e 192.168.1.76 -n 192.168.1.76 get members 2>/dev/null | grep -c Member)\"
+          "
+      - name: probe deploy (via ops-oc)
+        if: ${{ inputs.revoke != 'true' && inputs.scope == 'deploy' }}
+        run: |
+          set -euo pipefail
+          kubectl -n "$NS" exec deploy/ops-oc -- sh -c "
+            for i in \$(seq 1 18); do [ -f \"\$PEER_ADMIN_KUBECONFIG\" ] && break; sleep 5; done
+            echo \"a_pods=\$(kubectl --kubeconfig \$PEER_ADMIN_KUBECONFIG get pods -A --no-headers | wc -l)\"
+            echo \"gateway_edit=\$(kubectl --kubeconfig \$PEER_ADMIN_KUBECONFIG auth can-i create deployments -n gateway)\"
+          "
