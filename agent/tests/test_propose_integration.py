@@ -17,8 +17,8 @@ from agent import propose  # noqa: E402
 class ProposeIntegrationTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="aiops-propose-")
-        os.makedirs(os.path.join(self.tmp, "apps", "demo"))
-        with open(os.path.join(self.tmp, "apps", "demo", "demo.yaml"), "w", encoding="utf-8") as fh:
+        os.makedirs(os.path.join(self.tmp, "docs"))
+        with open(os.path.join(self.tmp, "docs", "runbook.md"), "w", encoding="utf-8") as fh:
             fh.write("spec:\n  limits:\n    cpu: 100m\n")
         subprocess.run(["git", "init", "-q", self.tmp], check=True)
         subprocess.run(["git", "-C", self.tmp, "add", "-A"], check=True)
@@ -32,7 +32,7 @@ class ProposeIntegrationTest(unittest.TestCase):
                 "root_cause": "limits 过低",
                 "confidence": 0.6,
                 "evidence": ["manifest"],
-                "suggested_change": {"target_file": "apps/demo/demo.yaml", "summary": "调整 limits"},
+                "suggested_change": {"target_file": "docs/runbook.md", "summary": "调整 limits"},
                 "needs_human": True,
             }, fh)
 
@@ -46,8 +46,8 @@ class ProposeIntegrationTest(unittest.TestCase):
 
     def test_dry_run_valid_diff(self):
         diff = (
-            "--- a/apps/demo/demo.yaml\n"
-            "+++ b/apps/demo/demo.yaml\n"
+            "--- a/docs/runbook.md\n"
+            "+++ b/docs/runbook.md\n"
             "@@ -1,3 +1,3 @@\n"
             " spec:\n"
             "   limits:\n"
@@ -69,8 +69,8 @@ class ProposeIntegrationTest(unittest.TestCase):
 
     def test_dry_run_rejects_bad_patch(self):
         diff = (
-            "--- a/apps/demo/demo.yaml\n"
-            "+++ b/apps/demo/demo.yaml\n"
+            "--- a/docs/runbook.md\n"
+            "+++ b/docs/runbook.md\n"
             "@@ -1,3 +1,3 @@\n"
             " spec:\n"
             "   limits:\n"

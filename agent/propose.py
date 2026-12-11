@@ -28,7 +28,7 @@ from agent import llm, schema  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROMPT_PATH = os.path.join(ROOT, "agent", "prompts", "propose.md")
 
-ALLOWED_PREFIXES = ("talos/", "apps/", "policy/", "docs/")
+ALLOWED_PREFIXES = ("talos/", "docs/")
 DENIED_PREFIXES = (".github/", "agent/", "clusters/poc/flux-system/")
 DENIED_FRAGMENTS = ("secret", "credential", ".env", "kubeconfig", "talosconfig")
 MAX_EDIT_CHARS = 200_000
@@ -144,7 +144,7 @@ def git(repo: str, *args: str, input_text: str | None = None, check: bool = True
 
 def validate_repo(repo: str) -> str:
     checks = [
-        ("policy", [sys.executable, "policy/check_manifests.py", "apps", "clusters"]),
+        ("policy", [sys.executable, "policy/check_manifests.py", "talos"]),
         ("nodes", [sys.executable, "talos/check_nodes.py"]),
     ]
     output = []
