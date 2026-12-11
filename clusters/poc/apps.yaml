@@ -6,7 +6,7 @@ metadata:
 spec:
   interval: 10m
   path: ./apps
-  prune: true
+  prune: false
   # 仓内 Secret 全部 SOPS 密文；kustomize-controller 用 sops-age 解密。
   decryption:
     provider: sops
