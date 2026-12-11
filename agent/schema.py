@@ -13,7 +13,7 @@ import re
 SCHEMA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema", "triage-result.json")
 
 # propose 允许触碰的路径；.github/ 和 agent/ 故意排除，防止 AI 改自己的权限。
-ALLOWED_TARGET_PREFIXES = ("talos/", "apps/", "policy/", "docs/")
+ALLOWED_TARGET_PREFIXES = ("talos/", "docs/")
 DENIED_MARKERS = ("..", "/etc/", "~", "\\")
 
 

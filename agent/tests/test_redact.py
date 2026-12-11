@@ -25,7 +25,7 @@ class RedactTest(unittest.TestCase):
             "root_cause": "token=abc123 导致失败",
             "confidence": 0.5,
             "evidence": ["password=p@ss", "normal evidence"],
-            "suggested_change": {"target_file": "apps/demo/demo.yaml", "summary": "api_key=xyz"},
+            "suggested_change": {"target_file": "docs/runbook.md", "summary": "api_key=xyz"},
             "needs_human": True,
         }
         out = triage.redact_result(result)

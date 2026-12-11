@@ -144,7 +144,7 @@ def git(repo: str, *args: str, input_text: str | None = None, check: bool = True
 
 def validate_repo(repo: str) -> str:
     checks = [
-        ("policy", [sys.executable, "policy/check_manifests.py", "apps", "clusters"]),
+        ("policy", [sys.executable, "policy/check_manifests.py", "talos"]),
         ("nodes", [sys.executable, "talos/check_nodes.py"]),
     ]
     output = []

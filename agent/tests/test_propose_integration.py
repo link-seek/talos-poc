@@ -32,7 +32,7 @@ class ProposeIntegrationTest(unittest.TestCase):
                 "root_cause": "limits 过低",
                 "confidence": 0.6,
                 "evidence": ["manifest"],
-                "suggested_change": {"target_file": "apps/demo/demo.yaml", "summary": "调整 limits"},
+                "suggested_change": {"target_file": "docs/runbook.md", "summary": "调整 limits"},
                 "needs_human": True,
             }, fh)
 
@@ -46,8 +46,8 @@ class ProposeIntegrationTest(unittest.TestCase):
 
     def test_dry_run_valid_diff(self):
         diff = (
-            "--- a/apps/demo/demo.yaml\n"
-            "+++ b/apps/demo/demo.yaml\n"
+            "--- a/docs/runbook.md\n"
+            "+++ b/docs/runbook.md\n"
             "@@ -1,3 +1,3 @@\n"
             " spec:\n"
             "   limits:\n"
@@ -69,8 +69,8 @@ class ProposeIntegrationTest(unittest.TestCase):
 
     def test_dry_run_rejects_bad_patch(self):
         diff = (
-            "--- a/apps/demo/demo.yaml\n"
-            "+++ b/apps/demo/demo.yaml\n"
+            "--- a/docs/runbook.md\n"
+            "+++ b/docs/runbook.md\n"
             "@@ -1,3 +1,3 @@\n"
             " spec:\n"
             "   limits:\n"
