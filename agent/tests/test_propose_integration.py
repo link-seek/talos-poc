@@ -17,8 +17,8 @@ from agent import propose  # noqa: E402
 class ProposeIntegrationTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="aiops-propose-")
-        os.makedirs(os.path.join(self.tmp, "apps", "demo"))
-        with open(os.path.join(self.tmp, "apps", "demo", "demo.yaml"), "w", encoding="utf-8") as fh:
+        os.makedirs(os.path.join(self.tmp, "docs"))
+        with open(os.path.join(self.tmp, "docs", "runbook.md"), "w", encoding="utf-8") as fh:
             fh.write("spec:\n  limits:\n    cpu: 100m\n")
         subprocess.run(["git", "init", "-q", self.tmp], check=True)
         subprocess.run(["git", "-C", self.tmp, "add", "-A"], check=True)
